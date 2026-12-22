@@ -1,2 +1,2 @@
 # horror-park-rules
-Just a simple game
+Just a simple game(work-in-progress)
