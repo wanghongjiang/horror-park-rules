@@ -1,0 +1,2578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>雾林公园：二十条守则</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        /* =========================================================
+           1. 基础视口与防溢出锁定
+           ========================================================= */
+        *, *::before, *::after {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+            background: #0e161f;
+            color: #e2e8f0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        /* =========================================================
+           2. 严格 6 层 Z-Index 防错分层
+           Layer 1 (z:1)  : #game-canvas
+           Layer 2 (z:5)  : #look-pad
+           Layer 3 (z:10) : #fx-layer (pointer-events: none)
+           Layer 4 (z:20) : #hud-layer (容器 none, 内部控件 auto)
+           Layer 5 (z:50) : .modal-backdrop (线索卡 / 守则手册)
+           Layer 6 (z:60) : .screen-overlay (开始 / 结局界面)
+           ========================================================= */
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+
+        #look-pad {
+            position: fixed;
+            inset: 0;
+            z-index: 5;
+            pointer-events: none;
+            touch-action: none;
+        }
+
+        /* Layer 3: 视觉特效层（全员强制 pointer-events: none） */
+        #fx-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        #vignette {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at center, transparent 48%, rgba(6, 10, 16, 0.78) 100%);
+            transition: background 0.3s ease;
+        }
+        #red-filter {
+            position: absolute;
+            inset: 0;
+            background: rgba(185, 28, 28, 0.28);
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+        #san-damage-flash {
+            position: absolute;
+            inset: 0;
+            box-shadow: inset 0 0 85px rgba(220, 38, 38, 0.85);
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+        #low-san-glitch {
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(255, 255, 255, 0.03) 0px,
+                rgba(255, 255, 255, 0.03) 1px,
+                transparent 1px,
+                transparent 4px
+            );
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        #eyelid-top, #eyelid-bottom {
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 52%;
+            background: #040609;
+            transition: transform 0.22s ease;
+        }
+        #eyelid-top { top: 0; transform: translateY(-100%); }
+        #eyelid-bottom { bottom: 0; transform: translateY(100%); }
+        body.eyes-closed #eyelid-top { transform: translateY(0); }
+        body.eyes-closed #eyelid-bottom { transform: translateY(0); }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 6px;
+            height: 6px;
+            margin: -3px 0 0 -3px;
+            border-radius: 50%;
+            background: rgba(248, 250, 252, 0.78);
+            box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+            transition: transform 0.15s ease, background 0.15s ease;
+        }
+        #crosshair.active {
+            transform: scale(1.75);
+            background: #fbbf24;
+            box-shadow: 0 0 12px rgba(251, 191, 36, 0.9);
+        }
+
+        #interact-prompt {
+            position: absolute;
+            top: calc(50% + 20px);
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.86);
+            border: 1px solid rgba(251, 191, 36, 0.65);
+            color: #fef3c7;
+            font-size: 13px;
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.15s ease;
+        }
+        #interact-prompt.show { opacity: 1; }
+
+        #event-banner {
+            position: absolute;
+            top: calc(max(10px, env(safe-area-inset-top)) + 114px);
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(90vw, 460px);
+            padding: 8px 14px;
+            border-radius: 12px;
+            background: rgba(127, 29, 29, 0.88);
+            border: 1px solid rgba(248, 113, 113, 0.75);
+            text-align: center;
+            display: none;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+        }
+        #event-banner.show { display: block; }
+        #event-title { font-size: 13px; font-weight: 700; color: #fecaca; letter-spacing: 0.08em; }
+        #event-desc { font-size: 11px; color: #fee2e2; margin-top: 2px; line-height: 1.35; }
+
+        #subtitle-box {
+            position: absolute;
+            bottom: calc(max(16px, env(safe-area-inset-bottom)) + 136px);
+            left: 50%;
+            transform: translateX(-50%);
+            max-width: min(88vw, 540px);
+            padding: 8px 14px;
+            border-radius: 10px;
+            background: rgba(10, 15, 24, 0.86);
+            border: 1px solid rgba(148, 163, 184, 0.32);
+            color: #f1f5f9;
+            font-size: 12.5px;
+            line-height: 1.45;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+        #subtitle-box.show { opacity: 1; }
+
+        /* Layer 4: 精简响应式 HUD 与触控层 */
+        #hud-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            pointer-events: none;
+            display: none;
+        }
+        #hud-layer.active { display: block; }
+
+        #hud-top {
+            position: absolute;
+            top: max(10px, env(safe-area-inset-top));
+            left: max(10px, env(safe-area-inset-left));
+            right: max(10px, env(safe-area-inset-right));
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 8px;
+            pointer-events: none;
+        }
+
+        .hud-capsule {
+            background: rgba(12, 18, 28, 0.82);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 14px;
+            padding: 8px 11px;
+            pointer-events: auto;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        }
+
+        .hud-left {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            min-width: 158px;
+            max-width: 50vw;
+        }
+        .hud-loc-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #f8fafc;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .hud-compass {
+            font-size: 11px;
+            color: #fbbf24;
+            font-family: monospace;
+            padding: 1px 6px;
+            border-radius: 6px;
+            background: rgba(251, 191, 36, 0.14);
+            flex-shrink: 0;
+        }
+
+        .stat-bars {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+        .stat-item {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .stat-label {
+            font-size: 9.5px;
+            color: #94a3b8;
+            display: flex;
+            justify-content: space-between;
+            font-family: monospace;
+        }
+        .stat-track {
+            width: 100%;
+            height: 5px;
+            border-radius: 99px;
+            background: rgba(30, 41, 59, 0.9);
+            overflow: hidden;
+        }
+        .stat-fill {
+            height: 100%;
+            width: 100%;
+            border-radius: 99px;
+            transition: width 0.15s linear;
+        }
+        #bar-san { background: linear-gradient(90deg, #ef4444, #f87171); }
+        #bar-sta { background: linear-gradient(90deg, #10b981, #34d399); }
+        #bar-bat { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+
+        .hud-right {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+        .hud-pill {
+            font-size: 11.5px;
+            color: #e2e8f0;
+            background: rgba(30, 41, 59, 0.85);
+            padding: 4px 8px;
+            border-radius: 8px;
+            white-space: nowrap;
+            font-family: monospace;
+        }
+        .hud-pill span { color: #fbbf24; font-weight: 700; }
+        .hud-btn {
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: rgba(30, 41, 59, 0.9);
+            color: #f8fafc;
+            border-radius: 9px;
+            padding: 5px 9px;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        .hud-btn:hover { background: rgba(51, 65, 85, 0.95); }
+        .hud-btn.active {
+            border-color: #fbbf24;
+            background: rgba(180, 83, 9, 0.45);
+            color: #fef3c7;
+        }
+        .hud-btn.demo-on {
+            border-color: #38bdf8;
+            background: rgba(14, 116, 144, 0.55);
+            color: #e0f2fe;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+        }
+
+        /* 示范模式专属半透明 AI 战术播报条 */
+        #demo-bar {
+            position: absolute;
+            top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+            left: max(10px, env(safe-area-inset-left));
+            right: max(10px, env(safe-area-inset-right));
+            max-width: 680px;
+            margin: 0 auto;
+            padding: 7px 12px;
+            border-radius: 12px;
+            background: rgba(8, 20, 34, 0.85);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(56, 189, 248, 0.5);
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            pointer-events: auto;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        }
+        #demo-bar.show { display: flex; }
+        .demo-info {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .demo-goal {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #7dd3fc;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .demo-strat {
+            font-size: 10.5px;
+            color: #cbd5e1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .demo-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        /* 移动端触控区 */
+        #touch-controls {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            display: none;
+        }
+        #touch-controls.show { display: block; }
+
+        #joystick-zone {
+            position: absolute;
+            left: max(18px, env(safe-area-inset-left));
+            bottom: max(18px, env(safe-area-inset-bottom));
+            width: 118px;
+            height: 118px;
+            border-radius: 50%;
+            background: rgba(15, 23, 42, 0.45);
+            border: 2px solid rgba(148, 163, 184, 0.35);
+            pointer-events: auto;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #joystick-knob {
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            background: rgba(226, 232, 240, 0.72);
+            border: 2px solid rgba(255, 255, 255, 0.9);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            transform: translate(0px, 0px);
+        }
+
+        #action-pad {
+            position: absolute;
+            right: max(16px, env(safe-area-inset-right));
+            bottom: max(18px, env(safe-area-inset-bottom));
+            display: grid;
+            grid-template-columns: repeat(3, 52px);
+            grid-template-rows: repeat(2, 52px);
+            gap: 10px;
+            pointer-events: none;
+        }
+        .tac-btn {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(148, 163, 184, 0.45);
+            background: rgba(15, 23, 42, 0.68);
+            color: #f1f5f9;
+            font-size: 11px;
+            font-weight: 700;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            touch-action: none;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+            transition: transform 0.1s, background 0.15s, border-color 0.15s;
+        }
+        .tac-btn:active { transform: scale(0.92); }
+        .tac-btn.on {
+            background: rgba(217, 119, 6, 0.55);
+            border-color: #fbbf24;
+            color: #fef3c7;
+        }
+        .tac-btn.pulse {
+            background: rgba(245, 158, 11, 0.88);
+            border-color: #fef08a;
+            color: #0f172a;
+            animation: btnPulse 1.1s infinite;
+        }
+        @keyframes btnPulse {
+            0%, 100% { box-shadow: 0 0 8px rgba(251, 191, 36, 0.6); }
+            50% { box-shadow: 0 0 22px rgba(251, 191, 36, 1); }
+        }
+        #btn-tac-rules { grid-column: 1; grid-row: 1; }
+        #btn-light     { grid-column: 2; grid-row: 1; }
+        #btn-interact  { grid-column: 3; grid-row: 1; }
+        #btn-eyes      { grid-column: 1; grid-row: 2; }
+        #btn-crouch    { grid-column: 2; grid-row: 2; }
+        #btn-sprint    { grid-column: 3; grid-row: 2; }
+
+        /* Layer 5: 可滚动弹窗层（守则手册 & 线索阅读卡） */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            background: rgba(4, 8, 15, 0.78);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        }
+        .modal-backdrop.open { display: flex; }
+
+        .modal-card {
+            width: min(92vw, 680px);
+            max-height: 86vh;
+            max-height: 86dvh;
+            background: #111827;
+            border: 1px solid rgba(180, 83, 9, 0.55);
+            border-radius: 18px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .modal-header {
+            padding: 14px 16px;
+            background: #0b111e;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        .modal-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: #fef3c7;
+            letter-spacing: 0.05em;
+        }
+        .modal-sub {
+            font-size: 11px;
+            color: #94a3b8;
+            margin-top: 2px;
+        }
+        .modal-close-btn {
+            padding: 7px 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(248, 113, 113, 0.45);
+            background: rgba(127, 29, 29, 0.45);
+            color: #fecaca;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .modal-close-btn:hover { background: rgba(185, 28, 28, 0.65); }
+
+        .modal-toolbar {
+            padding: 10px 16px;
+            background: rgba(15, 23, 42, 0.8);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        .token-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .token-chip {
+            font-size: 11px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(30, 41, 59, 0.9);
+            border: 1px solid rgba(100, 116, 139, 0.4);
+            color: #94a3b8;
+        }
+        .token-chip.got {
+            background: rgba(6, 78, 59, 0.7);
+            border-color: #10b981;
+            color: #a7f3d0;
+        }
+        .filter-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .filter-btn {
+            padding: 4px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(100, 116, 139, 0.35);
+            background: #1e293b;
+            color: #cbd5e1;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .filter-btn.active {
+            background: #b45309;
+            border-color: #f59e0b;
+            color: #fff;
+            font-weight: 700;
+        }
+
+        .modal-body {
+            flex: 1;
+            overflow-y: auto;
+            touch-action: pan-y;
+            -webkit-overflow-scrolling: touch;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .modal-footer {
+            padding: 10px 16px;
+            background: #0b111e;
+            border-top: 1px solid rgba(148, 163, 184, 0.15);
+            display: flex;
+            justify-content: flex-end;
+            flex-shrink: 0;
+        }
+
+        .rule-card {
+            padding: 11px 13px;
+            border-radius: 12px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(71, 85, 105, 0.6);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+        .rule-card.locked {
+            background: rgba(15, 23, 42, 0.45);
+            border-color: rgba(51, 65, 85, 0.45);
+            color: #64748b;
+            font-size: 12px;
+            font-family: monospace;
+        }
+        .rule-content { flex: 1; }
+        .rule-source { font-size: 10.5px; color: #f59e0b; margin-bottom: 3px; }
+        .rule-text { font-size: 13px; line-height: 1.5; color: #f1f5f9; }
+        .mark-btn {
+            padding: 6px 10px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            flex-shrink: 0;
+            border: 1px solid;
+        }
+        .mark-pending { background: #1e293b; border-color: #64748b; color: #cbd5e1; }
+        .mark-trusted { background: rgba(6, 78, 59, 0.85); border-color: #10b981; color: #6ee7b7; }
+        .mark-trap    { background: rgba(127, 29, 29, 0.85); border-color: #ef4444; color: #fca5a5; }
+
+        /* Layer 6: 开始界面与结局结算界面 */
+        .screen-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            background: radial-gradient(circle at center, rgba(18, 28, 42, 0.92), rgba(7, 11, 18, 0.98));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+        }
+        .screen-overlay.hidden { display: none; }
+        .screen-card {
+            width: min(92vw, 580px);
+            max-height: 90vh;
+            max-height: 90dvh;
+            overflow-y: auto;
+            touch-action: pan-y;
+            -webkit-overflow-scrolling: touch;
+            background: rgba(15, 23, 42, 0.94);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            border-radius: 20px;
+            padding: 24px 22px;
+            text-align: center;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+        }
+        .screen-tag {
+            font-size: 11px;
+            letter-spacing: 0.22em;
+            color: #f87171;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+        .screen-title {
+            font-size: clamp(22px, 5vw, 32px);
+            font-weight: 800;
+            color: #f8fafc;
+            margin: 0 0 12px 0;
+            text-shadow: 0 0 18px rgba(220, 38, 38, 0.45);
+        }
+        .screen-desc {
+            font-size: 13px;
+            line-height: 1.65;
+            color: #cbd5e1;
+            margin: 0 0 16px 0;
+            white-space: pre-line;
+        }
+        .tips-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 8px;
+            text-align: left;
+            background: rgba(9, 13, 22, 0.8);
+            border: 1px solid rgba(51, 65, 85, 0.7);
+            border-radius: 12px;
+            padding: 12px;
+            font-size: 11.5px;
+            color: #cbd5e1;
+            margin-bottom: 18px;
+        }
+        .tips-grid b { color: #fbbf24; }
+        .btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+        }
+        .primary-btn {
+            display: inline-block;
+            padding: 12px 26px;
+            border-radius: 12px;
+            border: 1px solid #f59e0b;
+            background: linear-gradient(135deg, #b91c1c, #991b1b);
+            color: #fff;
+            font-size: 14.5px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(185, 28, 28, 0.45);
+        }
+        .primary-btn:hover { filter: brightness(1.1); }
+        .secondary-btn {
+            display: inline-block;
+            padding: 12px 24px;
+            border-radius: 12px;
+            border: 1px solid #38bdf8;
+            background: linear-gradient(135deg, #0369a1, #075985);
+            color: #f0f9ff;
+            font-size: 14.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(3, 105, 161, 0.4);
+        }
+        .secondary-btn:hover { filter: brightness(1.12); }
+        #cdn-error {
+            display: none;
+            margin-top: 12px;
+            padding: 10px;
+            border-radius: 10px;
+            background: rgba(127, 29, 29, 0.65);
+            color: #fecaca;
+            font-size: 12px;
+        }
+
+        /* =========================================================
+           3. 手机竖屏 & 手机横屏紧凑适配
+           ========================================================= */
+        @media (max-width: 768px) {
+            .hud-capsule { padding: 6px 8px; border-radius: 11px; }
+            .hud-left { min-width: 136px; gap: 4px; }
+            .hud-loc-row { font-size: 11px; }
+            .hud-pill { font-size: 10.5px; padding: 3px 6px; }
+            .hud-btn { font-size: 10.5px; padding: 4px 7px; }
+            #demo-bar { top: calc(max(10px, env(safe-area-inset-top)) + 58px); padding: 6px 9px; gap: 6px; }
+            .demo-goal { font-size: 10.5px; }
+            .demo-strat { font-size: 9.5px; }
+            #joystick-zone { width: 106px; height: 106px; }
+            #joystick-knob { width: 42px; height: 42px; }
+            #action-pad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 8px; }
+            .tac-btn { width: 46px; height: 46px; font-size: 10px; }
+            .rule-card { flex-direction: column; align-items: flex-start; }
+            .mark-btn { align-self: flex-end; }
+        }
+
+        @media (max-height: 500px) {
+            #hud-top { top: max(6px, env(safe-area-inset-top)); }
+            .hud-capsule { padding: 4px 7px; }
+            #demo-bar { top: 48px; padding: 4px 8px; }
+            #event-banner { top: 96px; padding: 5px 10px; }
+            #subtitle-box { bottom: 96px; font-size: 11px; padding: 5px 10px; }
+            #joystick-zone { width: 92px; height: 92px; left: max(12px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); }
+            #joystick-knob { width: 36px; height: 36px; }
+            #action-pad { right: max(12px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 42px); gap: 6px; }
+            .tac-btn { width: 42px; height: 42px; font-size: 9.5px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Layer 1: Three.js 3D 渲染画布 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Layer 2: 触控全屏划屏转视角层 -->
+    <div id="look-pad"></div>
+
+    <!-- Layer 3: 视觉特效层（全员 pointer-events: none） -->
+    <div id="fx-layer">
+        <div id="vignette"></div>
+        <div id="red-filter"></div>
+        <div id="san-damage-flash"></div>
+        <div id="low-san-glitch"></div>
+        <div id="eyelid-top"></div>
+        <div id="eyelid-bottom"></div>
+        <div id="crosshair"></div>
+        <div id="interact-prompt">点击交互</div>
+        <div id="event-banner">
+            <div id="event-title"></div>
+            <div id="event-desc"></div>
+        </div>
+        <div id="subtitle-box"></div>
+    </div>
+
+    <!-- Layer 4: 精简响应式 HUD 与触控区 -->
+    <div id="hud-layer">
+        <div id="hud-top">
+            <div class="hud-capsule hud-left">
+                <div class="hud-loc-row">
+                    <span id="hud-zone">南门入口</span>
+                    <span id="hud-compass" class="hud-compass">北 N</span>
+                </div>
+                <div class="stat-bars">
+                    <div class="stat-item">
+                        <div class="stat-label"><span>SAN</span><span id="val-san">100</span></div>
+                        <div class="stat-track"><div id="bar-san" class="stat-fill"></div></div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label"><span>STA</span><span id="val-sta">100</span></div>
+                        <div class="stat-track"><div id="bar-sta" class="stat-fill"></div></div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label"><span>BAT</span><span id="val-bat">100</span></div>
+                        <div class="stat-track"><div id="bar-bat" class="stat-fill"></div></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hud-capsule hud-right">
+                <div class="hud-pill">信物 <span id="hud-tokens">0/3</span></div>
+                <div class="hud-pill">守则 <span id="hud-rules">4/20</span></div>
+                <button id="btn-toggle-demo" class="hud-btn" type="button">🤖 示范: 关</button>
+                <button id="btn-toggle-touch" class="hud-btn" type="button">触控</button>
+                <button id="btn-open-rules" class="hud-btn" type="button">手册</button>
+            </div>
+        </div>
+
+        <!-- 示范模式专属 AI 实时战术播报条 -->
+        <div id="demo-bar">
+            <div class="demo-info">
+                <div id="demo-goal" class="demo-goal">🤖 AI 导航目标：规划路径中...</div>
+                <div id="demo-strat" class="demo-strat">策略：严格遵守《雾林公园夜间管护与游览守则》</div>
+            </div>
+            <div class="demo-actions">
+                <button id="btn-demo-speed" class="hud-btn active" type="button">1x</button>
+                <button id="btn-demo-takeover" class="hud-btn" type="button">立即接管</button>
+            </div>
+        </div>
+
+        <!-- 移动端底部触控区 -->
+        <div id="touch-controls">
+            <div id="joystick-zone"><div id="joystick-knob"></div></div>
+            <div id="action-pad">
+                <button id="btn-tac-rules" class="tac-btn" type="button">手册</button>
+                <button id="btn-light" class="tac-btn on" type="button">手电</button>
+                <button id="btn-interact" class="tac-btn" type="button">调查</button>
+                <button id="btn-eyes" class="tac-btn" type="button">闭眼</button>
+                <button id="btn-crouch" class="tac-btn" type="button">蹲下</button>
+                <button id="btn-sprint" class="tac-btn" type="button">冲刺</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Layer 5: 线索阅读卡弹窗 -->
+    <div id="clue-modal" class="modal-backdrop">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <div id="clue-title" class="modal-title">发现线索</div>
+                    <div id="clue-source" class="modal-sub">守则记录</div>
+                </div>
+                <button id="btn-close-clue" class="modal-close-btn" type="button">关闭</button>
+            </div>
+            <div class="modal-body">
+                <div id="clue-desc" style="font-size:12.5px; color:#94a3b8; line-height:1.5;"></div>
+                <div id="clue-rule-text" style="padding:12px 14px; border-radius:12px; background:#0b111e; border:1px solid rgba(245,158,11,0.4); color:#fef3c7; font-size:13.5px; line-height:1.6;"></div>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-clue-ok" class="hud-btn active" type="button" style="padding:7px 18px;">收起并继续探索</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Layer 5: 守则手册弹窗 -->
+    <div id="rules-modal" class="modal-backdrop">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <div class="modal-title">《雾林公园夜间管护与游览守则》</div>
+                    <div class="modal-sub">已解锁 <span id="modal-rules-count" style="color:#fbbf24;">4/20</span> · 自行交叉推理并点击右侧按钮标记真伪</div>
+                </div>
+                <button id="btn-close-rules" class="modal-close-btn" type="button">关闭</button>
+            </div>
+            <div class="modal-toolbar">
+                <div class="token-row">
+                    <span id="chip-key" class="token-chip">🔒 铜制游园徽章</span>
+                    <span id="chip-badge" class="token-chip">🔒 褪色值班钥匙</span>
+                    <span id="chip-code" class="token-chip">🔒 干枯白蔷薇</span>
+                </div>
+                <div class="filter-row">
+                    <button class="filter-btn active" data-filter="all" type="button">全部</button>
+                    <button class="filter-btn" data-filter="pending" type="button">待验证</button>
+                    <button class="filter-btn" data-filter="trusted" type="button">可信</button>
+                    <button class="filter-btn" data-filter="trap" type="button">伪造</button>
+                </div>
+            </div>
+            <div id="rules-list" class="modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Layer 6: 开始界面 -->
+    <div id="start-screen" class="screen-overlay">
+        <div class="screen-card">
+            <div class="screen-tag">3D 第一人称心理恐怖生存 · 深度推理版</div>
+            <h1 class="screen-title">雾林公园：二十条守则</h1>
+            <p class="screen-desc">午夜浓雾笼罩，公园南门已自动落锁。探索 10 大地标收集《夜间管护与游览守则》，自行交叉比对矛盾并标记真伪；集齐 3 件信物（铜制游园徽章、褪色值班钥匙、干枯白蔷薇），识破终局假红门逃出真蓝灯北门。</p>
+            <div class="tips-grid">
+                <div><b>手机端</b>：左下摇杆移动 · 划屏转视角 · 右下战术键</div>
+                <div><b>桌面端</b>：WASD 移动 · 点击画面转视角 · E 调查 · F 手电 · C 闭眼 · Ctrl 蹲下 · Shift 冲刺 · R/Tab 手册</div>
+                <div><b>示范模式</b>：AI 全程自动寻路、遵守怪谈规则、自动标记真伪并通关</div>
+                <div><b>随时接管</b>：示范途中可一键切换 1x/2x 倍速或随时接管手动游玩</div>
+            </div>
+            <div class="btn-row">
+                <button id="btn-start-game" class="primary-btn" type="button">进入公园（手动游玩）</button>
+                <button id="btn-start-demo" class="secondary-btn" type="button">🤖 示范模式（自动通关）</button>
+            </div>
+            <div id="cdn-error">Three.js 渲染引擎加载失败，请检查网络连接后刷新页面重试。</div>
+        </div>
+    </div>
+
+    <!-- Layer 6: 结局结算界面 -->
+    <div id="end-screen" class="screen-overlay hidden">
+        <div class="screen-card">
+            <div id="end-tag" class="screen-tag">GAME OVER</div>
+            <h1 id="end-title" class="screen-title">迷失雾林</h1>
+            <p id="end-desc" class="screen-desc"></p>
+            <button id="btn-restart" class="primary-btn" type="button">重新进入公园</button>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        // =====================================================================
+        // 1. 20 条无剧透推理守则、10 大地标、线索与 3 件信物数据
+        // =====================================================================
+        const RULES_DATA = [
+            { id: 1,  unlocked: true,  fake: false, source: '入园初始守则', mark: 'pending', text: '【守则一】午夜零点至凌晨五点，公园南门自动落锁。唯有集齐三件信物（铜制游园徽章、褪色值班钥匙、干枯白蔷薇），方可在北门开启逃生通道。' },
+            { id: 2,  unlocked: true,  fake: false, source: '入园初始守则', mark: 'pending', text: '【守则二】若头顶路灯突然转为暗红色并伴随低鸣，请立刻关闭手电并闭上双眼，保持静止直至红光彻底消退。' },
+            { id: 3,  unlocked: true,  fake: false, source: '入园初始守则', mark: 'pending', text: '【守则三】随时留意理智值(SAN)与手电电量(BAT)；若理智下降，靠近蓝色安全灯源可缓慢平复心神。' },
+            { id: 4,  unlocked: true,  fake: false, source: '入园初始守则', mark: 'pending', text: '【守则四】人工湖水面在夜间极具迷惑性。行经湖岸与断桥时，切勿低头凝视水面超过两秒。' },
+            { id: 5,  unlocked: false, fake: true,  source: '中央广场长椅', mark: 'pending', text: '【守则五】园内提绿色提灯的巡逻保安是夜间唯一的值班人员；若感到恐惧，请开启手电向绿灯方向跑去求助。' },
+            { id: 6,  unlocked: false, fake: false, source: '老旧公厕入口', mark: 'pending', text: '【守则六】老旧公厕内严禁开启手电直射墙面镜子，且请勿在公厕内部停留超过十秒。' },
+            { id: 7,  unlocked: false, fake: false, source: '雕塑园入口碑', mark: 'pending', text: '【守则七】迷雾雕塑园的石像会在你背对它们时悄然逼近；但持续直视同一尊石像超过三秒同样会引发理智崩溃。' },
+            { id: 8,  unlocked: false, fake: true,  source: '广场告示牌',   mark: 'pending', text: '【守则八】当园区高音喇叭响起午夜异常广播时，请立刻在原地蹲下并闭眼，千万不要移动脚步。' },
+            { id: 9,  unlocked: false, fake: false, source: '保安亭外墙',   mark: 'pending', text: '【守则九】红色路灯亮起期间，任何光源与脚步声都会吸引“凝视者”。若听见耳畔低语，说明你未关手电、未闭眼或仍在移动。' },
+            { id: 10, unlocked: false, fake: false, source: '游乐场围栏',   mark: 'pending', text: '【守则十】荒废游乐场的秋千若在无风之夜自行摆动，请立刻停止冲刺，改为慢行或蹲伏绕开，切勿发出奔跑声。' },
+            { id: 11, unlocked: false, fake: false, source: '人工湖断桥',   mark: 'pending', text: '【守则十一】断桥尽头藏有重要遗物。只要保持视线平视前方或微抬，不低头看湖水倒影，湖里的东西就无法拉住你。' },
+            { id: 12, unlocked: false, fake: false, source: '废弃八角凉亭', mark: 'pending', text: '【守则十二】午夜异常广播并非安全演习！一旦刺耳电流广播响起，必须在倒计时结束前冲入“废弃八角凉亭”屋檐下庇护。' },
+            { id: 13, unlocked: false, fake: false, source: '废弃花房门口', mark: 'pending', text: '【守则十三】废弃花房内弥漫着噬光黑雾，进入花房内部必须保持手电开启，切勿触碰中央枯萎的黑花丛。' },
+            { id: 14, unlocked: false, fake: false, source: '保安亭值班室', mark: 'pending', text: '【守则十四】【值班员遗言】别信绿灯！真正的值班员只提蓝色安全灯；遭遇提绿灯的巡逻者必须立刻关灯并蹲下隐蔽。' },
+            { id: 15, unlocked: false, fake: true,  source: '雕塑园深处',   mark: 'pending', text: '【守则十五】雕塑园的石像其实很胆小，只要一直死死盯着它们的眼睛倒退着走，它们就绝对不敢伤害你。' },
+            { id: 16, unlocked: false, fake: true,  source: '公厕隔间门后', mark: 'pending', text: '【守则十六】如果公厕里传来敲门声，请打开手电照向镜子确认身后安全，镜子会保护你。' },
+            { id: 17, unlocked: false, fake: false, source: '游乐场滑梯',   mark: 'pending', text: '【守则十七】三件逃生信物分别遗落在：人工湖断桥尽头（铜制游园徽章）、保安亭内（褪色值班钥匙）、废弃花房深处（干枯白蔷薇）。' },
+            { id: 18, unlocked: false, fake: true,  source: '花房工作台',   mark: 'pending', text: '【守则十八】集齐三件信物后全园将恢复供电，请立刻奔向北门外发出呼救声的红灯大门逃生。' },
+            { id: 19, unlocked: false, fake: false, source: '花房破损玻璃', mark: 'pending', text: '【守则十九】集齐三件信物会触发全园断电终局。北门外会出现发出呼救声的红灯幻象门，唯有亮着微弱蓝灯的北门才是真出口。' },
+            { id: 20, unlocked: false, fake: false, source: '北门石碑背面', mark: 'pending', text: '【守则二十】在逃离蓝灯北门前，若你能解锁绝大多数守则并准确标记出伪造陷阱，你将彻底终结雾林循环、窥见真相。' }
+        ];
+
+        const ZONES = [
+            { name: '南门入口',     x: 0,   z: 62,  r: 18 },
+            { name: '中央枯萎广场', x: 0,   z: 18,  r: 20 },
+            { name: '沉雾人工湖',   x: -44, z: 22,  r: 22 },
+            { name: '废弃八角凉亭', x: -46, z: -26, r: 14 },
+            { name: '荒废游乐场',   x: 44,  z: 32,  r: 18 },
+            { name: '老旧公厕',     x: 50,  z: -10, r: 12 },
+            { name: '保安亭',       x: 22,  z: 48,  r: 13 },
+            { name: '迷雾雕塑园',   x: -24, z: -44, r: 20 },
+            { name: '废弃花房',     x: 40,  z: -46, r: 15 },
+            { name: '公园北门',     x: 0,   z: -68, r: 18 }
+        ];
+
+        const CLUE_LOCATIONS = [
+            { ruleId: 5,  title: '广场长椅便签',     x: 7.5,  z: 17.5, desc: '中央广场红漆长椅上压着一张字迹工整的游园提示。' },
+            { ruleId: 6,  title: '公厕管护告示',     x: 46,   z: -8,   desc: '老旧公厕入口墙面贴着一张被水汽浸湿的告示。' },
+            { ruleId: 7,  title: '雕塑园石碑刻痕',   x: -16,  z: -38,  desc: '迷雾雕塑园入口矮石碑上刻着前人留下的警示。' },
+            { ruleId: 8,  title: '广场广播说明',     x: -7,   z: 18,   desc: '中央广场告示牌下方贴着一张应急广播说明。' },
+            { ruleId: 9,  title: '保安亭外警示牌',   x: 18.5, z: 48,   desc: '保安亭外墙钉着一块斑驳的夜间管护牌。' },
+            { ruleId: 10, title: '游乐场围栏纸条',   x: 39,   z: 30,   desc: '荒废游乐场铁丝围栏上挂着一张泛黄便签。' },
+            { ruleId: 11, title: '断桥漂流瓶',       x: -30,  z: 20.5, desc: '人工湖断桥入口处卡着一只密封玻璃瓶。' },
+            { ruleId: 12, title: '八角凉亭拓片',     x: -44,  z: -24,  desc: '废弃八角凉亭石阶上放着一张记录庇护规则的拓片。' },
+            { ruleId: 13, title: '花房门口笔记',     x: 34,   z: -42,  desc: '废弃花房门口碎玻璃旁散落着一页园丁笔记。' },
+            { ruleId: 14, title: '保安亭值班日记',   x: 24,   z: 51.5, desc: '保安亭窗台边摊开着一本沾满灰尘的值班日记。' },
+            { ruleId: 15, title: '雕塑园深处残页',   x: -28,  z: -50,  desc: '雕塑园最深处石座下压着一页折好的纸条。' },
+            { ruleId: 16, title: '公厕门后留言',     x: 51.5, z: -12,  desc: '老旧公厕隔间门后用圆珠笔写着一段留言。' },
+            { ruleId: 17, title: '游乐场滑梯清单',   x: 51,   z: 36,   desc: '荒废游乐场滑梯旁遗落着一张物品清单。' },
+            { ruleId: 18, title: '花房工作台备忘',   x: 38,   z: -48,  desc: '废弃花房角落工作台上放着一张折起的备忘录。' },
+            { ruleId: 19, title: '花房玻璃夹层纸',   x: 42.5, z: -43,  desc: '花房破损玻璃框里塞着一张紧急逃生提示。' },
+            { ruleId: 20, title: '北门石碑铭文',     x: 5.5,  z: -68,  desc: '公园北门石碑背面刻着最后一段管护铭文。' }
+        ];
+
+        const TOKEN_LOCATIONS = [
+            { id: 'key',   name: '铜制游园徽章', x: -41, z: 20,   chipId: 'chip-key',   desc: '人工湖断桥尽头拾得的铜制游园徽章，背面刻着北门编号。' },
+            { id: 'badge', name: '褪色值班钥匙', x: 25,  z: 49.5, chipId: 'chip-badge', desc: '保安亭内遗落的褪色值班钥匙，散发着淡淡铁锈味。' },
+            { id: 'code',  name: '干枯白蔷薇',   x: 42,  z: -48,  chipId: 'chip-code',  desc: '废弃花房深处找到的干枯白蔷薇，似乎能驱散终局迷雾。' }
+        ];
+
+        // 10 大地标连通路径路点图（用于示范模式 AI BFS 寻路与绕障）
+        const WAYPOINTS = [
+            { id: 0,  x: 0,   z: 62,  adj: [1, 2] },       // 南门入口
+            { id: 1,  x: 0,   z: 46,  adj: [0, 2, 3] },    // 南主干道
+            { id: 2,  x: 19,  z: 48,  adj: [0, 1, 13] },   // 保安亭外
+            { id: 3,  x: 0,   z: 24,  adj: [1, 4, 5] },    // 广场南侧（绕开喷泉）
+            { id: 4,  x: -10, z: 18,  adj: [3, 6, 7] },    // 广场西侧
+            { id: 5,  x: 10,  z: 18,  adj: [3, 6, 12] },   // 广场东侧
+            { id: 6,  x: 0,   z: 10,  adj: [4, 5, 16] },   // 广场北侧
+            { id: 7,  x: -26, z: 20,  adj: [4, 8, 9] },    // 人工湖断桥口
+            { id: 8,  x: -41, z: 20,  adj: [7] },          // 断桥尽头
+            { id: 9,  x: -36, z: -12, adj: [7, 10, 16] },  // 西侧小径
+            { id: 10, x: -48, z: -26, adj: [9, 11] },      // 废弃八角凉亭
+            { id: 11, x: -16, z: -38, adj: [10, 16, 17] }, // 雕塑园入口
+            { id: 12, x: 36,  z: 28,  adj: [5, 13, 14] },  // 游乐场外侧
+            { id: 13, x: 25,  z: 49.5,adj: [2, 12] },      // 保安亭内
+            { id: 14, x: 45,  z: -10, adj: [12, 15, 16] }, // 老旧公厕口
+            { id: 15, x: 33,  z: -42, adj: [14, 17, 18] }, // 废弃花房门口
+            { id: 16, x: 0,   z: -24, adj: [6, 9, 11, 14, 17] }, // 北主干道中段
+            { id: 17, x: 0,   z: -56, adj: [11, 15, 16, 19] },   // 北门前大道
+            { id: 18, x: 42,  z: -48, adj: [15] },         // 花房深处
+            { id: 19, x: 0,   z: -71.5, adj: [17] }        // 真蓝灯北门
+        ];
+
+        // =====================================================================
+        // 2. 纯 Web Audio API 实时音效引擎
+        // =====================================================================
+        class HorrorAudio {
+            constructor() {
+                this.ctx = null;
+                this.master = null;
+                this.ready = false;
+                this.lastBeat = 0;
+            }
+            init() {
+                if (this.ready) return;
+                try {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return;
+                    this.ctx = new AC();
+                    this.master = this.ctx.createGain();
+                    this.master.gain.value = 0.45;
+                    this.master.connect(this.ctx.destination);
+                    this.startWind();
+                    this.ready = true;
+                } catch (e) {}
+            }
+            resume() {
+                try { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) {}
+            }
+            startWind() {
+                try {
+                    const sr = this.ctx.sampleRate;
+                    const buf = this.ctx.createBuffer(1, sr * 2, sr);
+                    const d = buf.getChannelData(0);
+                    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.25;
+                    const src = this.ctx.createBufferSource();
+                    src.buffer = buf;
+                    src.loop = true;
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 220;
+                    const g = this.ctx.createGain();
+                    g.gain.value = 0.22;
+                    src.connect(filter); filter.connect(g); g.connect(this.master);
+                    src.start();
+                } catch (e) {}
+            }
+            playClick() {
+                if (!this.ready) return;
+                try {
+                    const t = this.ctx.currentTime;
+                    const o = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    o.type = 'triangle';
+                    o.frequency.setValueAtTime(680, t);
+                    o.frequency.exponentialRampToValueAtTime(220, t + 0.05);
+                    g.gain.setValueAtTime(0.18, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+                    o.connect(g); g.connect(this.master);
+                    o.start(t); o.stop(t + 0.065);
+                } catch (e) {}
+            }
+            playStep(sprint) {
+                if (!this.ready) return;
+                try {
+                    const t = this.ctx.currentTime;
+                    const o = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(sprint ? 105 : 80, t);
+                    o.frequency.exponentialRampToValueAtTime(34, t + 0.08);
+                    g.gain.setValueAtTime(sprint ? 0.16 : 0.09, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+                    o.connect(g); g.connect(this.master);
+                    o.start(t); o.stop(t + 0.095);
+                } catch (e) {}
+            }
+            playPickup() {
+                if (!this.ready) return;
+                try {
+                    const t = this.ctx.currentTime;
+                    [523, 659].forEach((freq, idx) => {
+                        const o = this.ctx.createOscillator();
+                        const g = this.ctx.createGain();
+                        o.type = 'sine';
+                        o.frequency.setValueAtTime(freq, t + idx * 0.09);
+                        g.gain.setValueAtTime(0.16, t + idx * 0.09);
+                        g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.09 + 0.22);
+                        o.connect(g); g.connect(this.master);
+                        o.start(t + idx * 0.09); o.stop(t + idx * 0.09 + 0.24);
+                    });
+                } catch (e) {}
+            }
+            playStinger(type) {
+                if (!this.ready) return;
+                try {
+                    const t = this.ctx.currentTime;
+                    const o = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    o.type = type === 'broadcast' ? 'square' : 'sawtooth';
+                    o.frequency.setValueAtTime(type === 'broadcast' ? 420 : 115, t);
+                    o.frequency.exponentialRampToValueAtTime(type === 'broadcast' ? 190 : 42, t + 0.7);
+                    g.gain.setValueAtTime(0.22, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+                    o.connect(g); g.connect(this.master);
+                    o.start(t); o.stop(t + 0.78);
+                } catch (e) {}
+            }
+            playKnock() {
+                if (!this.ready) return;
+                try {
+                    const t = this.ctx.currentTime;
+                    [0, 0.2, 0.4].forEach(off => {
+                        const o = this.ctx.createOscillator();
+                        const g = this.ctx.createGain();
+                        o.type = 'triangle';
+                        o.frequency.setValueAtTime(145, t + off);
+                        o.frequency.exponentialRampToValueAtTime(48, t + off + 0.09);
+                        g.gain.setValueAtTime(0.3, t + off);
+                        g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.1);
+                        o.connect(g); g.connect(this.master);
+                        o.start(t + off); o.stop(t + off + 0.11);
+                    });
+                } catch (e) {}
+            }
+            playHeartbeat() {
+                if (!this.ready) return;
+                const now = performance.now();
+                if (now - this.lastBeat < 650) return;
+                this.lastBeat = now;
+                try {
+                    const t = this.ctx.currentTime;
+                    [0, 0.16].forEach(off => {
+                        const o = this.ctx.createOscillator();
+                        const g = this.ctx.createGain();
+                        o.type = 'sine';
+                        o.frequency.setValueAtTime(64, t + off);
+                        o.frequency.exponentialRampToValueAtTime(28, t + off + 0.12);
+                        g.gain.setValueAtTime(0.26, t + off);
+                        g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.14);
+                        o.connect(g); g.connect(this.master);
+                        o.start(t + off); o.stop(t + off + 0.15);
+                    });
+                } catch (e) {}
+            }
+        }
+        const audio = new HorrorAudio();
+
+        // =====================================================================
+        // 3. 全局状态与 DOM 缓存
+        // =====================================================================
+        const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        const state = {
+            gameState: 'start', // 'start' | 'playing' | 'ended'
+            isModalOpen: false,
+            touchMode: isTouchDevice,
+            demoMode: false,
+            demoUsed: false,
+            demoSpeed: 1,
+            demoRoute: [],
+            demoTargetKey: '',
+            demoStuckTimer: 0,
+            demoLastX: 0,
+            demoLastZ: 62,
+            demoUnstuckAngle: 0,
+            demoUnstuckTimer: 0,
+            ruleFilter: 'all',
+            san: 100,
+            sta: 100,
+            bat: 100,
+            yaw: 0,
+            pitch: 0,
+            flashlightOn: true,
+            eyesClosed: false,
+            crouching: false,
+            sprintToggle: false,
+            tokens: new Set(),
+            keys: {},
+            joyX: 0,
+            joyY: 0,
+            activeEvent: null,
+            eventTimer: 0,
+            nextEventCooldown: 26,
+            redGrace: 0,
+            finaleTriggered: false,
+            lakeLookTimer: 0,
+            wcStayTimer: 0,
+            wcKnockCooldown: 0,
+            statueStareTimer: 0,
+            blueTipCooldown: 0,
+            stepAccum: 0,
+            walkBob: 0,
+            nearbyTarget: null,
+            subtitleTimer: null
+        };
+
+        const dom = {
+            canvas: document.getElementById('game-canvas'),
+            lookPad: document.getElementById('look-pad'),
+            hudLayer: document.getElementById('hud-layer'),
+            touchControls: document.getElementById('touch-controls'),
+            joyZone: document.getElementById('joystick-zone'),
+            joyKnob: document.getElementById('joystick-knob'),
+            crosshair: document.getElementById('crosshair'),
+            interactPrompt: document.getElementById('interact-prompt'),
+            redFilter: document.getElementById('red-filter'),
+            sanFlash: document.getElementById('san-damage-flash'),
+            lowSanGlitch: document.getElementById('low-san-glitch'),
+            eventBanner: document.getElementById('event-banner'),
+            eventTitle: document.getElementById('event-title'),
+            eventDesc: document.getElementById('event-desc'),
+            subtitleBox: document.getElementById('subtitle-box'),
+            hudZone: document.getElementById('hud-zone'),
+            hudCompass: document.getElementById('hud-compass'),
+            valSan: document.getElementById('val-san'),
+            valSta: document.getElementById('val-sta'),
+            valBat: document.getElementById('val-bat'),
+            barSan: document.getElementById('bar-san'),
+            barSta: document.getElementById('bar-sta'),
+            barBat: document.getElementById('bar-bat'),
+            hudTokens: document.getElementById('hud-tokens'),
+            hudRules: document.getElementById('hud-rules'),
+            btnToggleDemo: document.getElementById('btn-toggle-demo'),
+            btnToggleTouch: document.getElementById('btn-toggle-touch'),
+            btnOpenRules: document.getElementById('btn-open-rules'),
+            demoBar: document.getElementById('demo-bar'),
+            demoGoal: document.getElementById('demo-goal'),
+            demoStrat: document.getElementById('demo-strat'),
+            btnDemoSpeed: document.getElementById('btn-demo-speed'),
+            btnDemoTakeover: document.getElementById('btn-demo-takeover'),
+            btnTacRules: document.getElementById('btn-tac-rules'),
+            btnInteract: document.getElementById('btn-interact'),
+            btnLight: document.getElementById('btn-light'),
+            btnEyes: document.getElementById('btn-eyes'),
+            btnCrouch: document.getElementById('btn-crouch'),
+            btnSprint: document.getElementById('btn-sprint'),
+            clueModal: document.getElementById('clue-modal'),
+            clueTitle: document.getElementById('clue-title'),
+            clueSource: document.getElementById('clue-source'),
+            clueDesc: document.getElementById('clue-desc'),
+            clueRuleText: document.getElementById('clue-rule-text'),
+            btnCloseClue: document.getElementById('btn-close-clue'),
+            btnClueOk: document.getElementById('btn-clue-ok'),
+            rulesModal: document.getElementById('rules-modal'),
+            modalRulesCount: document.getElementById('modal-rules-count'),
+            rulesList: document.getElementById('rules-list'),
+            btnCloseRules: document.getElementById('btn-close-rules'),
+            startScreen: document.getElementById('start-screen'),
+            btnStart: document.getElementById('btn-start-game'),
+            btnStartDemo: document.getElementById('btn-start-demo'),
+            cdnError: document.getElementById('cdn-error'),
+            endScreen: document.getElementById('end-screen'),
+            endTag: document.getElementById('end-tag'),
+            endTitle: document.getElementById('end-title'),
+            endDesc: document.getElementById('end-desc'),
+            btnRestart: document.getElementById('btn-restart')
+        };
+
+        if (typeof THREE === 'undefined') {
+            dom.cdnError.style.display = 'block';
+            dom.btnStart.disabled = true;
+            dom.btnStartDemo.disabled = true;
+            return;
+        }
+
+        // =====================================================================
+        // 4. Three.js 场景、程序化纹理与 10 大地标构建
+        // =====================================================================
+        let scene, camera, renderer, flashlight, flashlightTarget, nearGlow;
+        let swingPivot, northGateDoor, fakeNorthGateGroup;
+        const lampLights = [];
+        const interactables = [];
+        const obstacles = [];
+        const statues = [];
+        let greenGuard, blueGuard, stalker;
+
+        function makeCanvasTexture(type) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            if (type === 'grass') {
+                ctx.fillStyle = '#1b2b24';
+                ctx.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 900; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? '#24382f' : '#14211b';
+                    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 6);
+                }
+            } else if (type === 'stone') {
+                ctx.fillStyle = '#2d3744';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#1a222d';
+                ctx.lineWidth = 3;
+                for (let y = 0; y < 256; y += 32) {
+                    for (let x = 0; x < 256; x += 64) {
+                        ctx.strokeRect(x + ((y / 32) % 2) * 32, y, 64, 32);
+                    }
+                }
+            } else {
+                ctx.fillStyle = '#102436';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.fillStyle = 'rgba(120, 180, 220, 0.14)';
+                for (let i = 0; i < 40; i++) {
+                    ctx.fillRect(Math.random() * 256, Math.random() * 256, 40, 2);
+                }
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function addBoxObstacle(x, z, w, d) {
+            obstacles.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+        }
+
+        function addStreetLamp(x, z, color = 0xffe4b5, intensity = 1.15) {
+            const pole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.08, 0.11, 4.6, 6),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
+            );
+            pole.position.set(x, 2.3, z);
+            const bulbMat = new THREE.MeshBasicMaterial({ color });
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), bulbMat);
+            bulb.position.set(x, 4.65, z);
+            const light = new THREE.PointLight(color, intensity, 22);
+            light.position.set(x, 4.5, z);
+            scene.add(pole, bulb, light);
+            lampLights.push({ light, bulbMat, baseColor: color, baseIntensity: intensity });
+        }
+
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x182430);
+            scene.fog = new THREE.FogExp2(0x182430, 0.022);
+
+            camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 160);
+            camera.position.set(0, 1.65, 62);
+            scene.add(camera);
+
+            renderer = new THREE.WebGLRenderer({ canvas: dom.canvas, antialias: true, powerPreference: 'high-performance' });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.35;
+
+            // 幽冷月夜光照
+            scene.add(new THREE.HemisphereLight(0x88b0d8, 0x1a2634, 0.72));
+            scene.add(new THREE.AmbientLight(0x3a4f66, 0.55));
+            const moon = new THREE.DirectionalLight(0xaad4ff, 0.85);
+            moon.position.set(-25, 45, -20);
+            scene.add(moon);
+
+            // 强力手电筒 + 近身微光补光
+            flashlight = new THREE.SpotLight(0xfff5e0, 2.8, 48, Math.PI / 5.2, 0.48, 1.1);
+            flashlightTarget = new THREE.Object3D();
+            flashlightTarget.position.set(0, 0, -10);
+            camera.add(flashlight);
+            camera.add(flashlightTarget);
+            flashlight.target = flashlightTarget;
+
+            nearGlow = new THREE.PointLight(0x6b90b5, 0.65, 11);
+            camera.add(nearGlow);
+
+            // 地面与连通石板路
+            const grassTex = makeCanvasTexture('grass');
+            grassTex.repeat.set(36, 36);
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(180, 180),
+                new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            scene.add(ground);
+
+            const stoneTex = makeCanvasTexture('stone');
+            stoneTex.repeat.set(3, 42);
+            const mainPath = new THREE.Mesh(
+                new THREE.PlaneGeometry(6.5, 146),
+                new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.85 })
+            );
+            mainPath.rotation.x = -Math.PI / 2;
+            mainPath.position.set(0, 0.02, -4);
+            scene.add(mainPath);
+
+            const crossTex = makeCanvasTexture('stone');
+            crossTex.repeat.set(28, 2);
+            const crossPath = new THREE.Mesh(
+                new THREE.PlaneGeometry(105, 5),
+                new THREE.MeshStandardMaterial({ map: crossTex, roughness: 0.85 })
+            );
+            crossPath.rotation.x = -Math.PI / 2;
+            crossPath.position.set(0, 0.025, 18);
+            scene.add(crossPath);
+
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x3b4754, roughness: 0.8 });
+            const fenceMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
+
+            // 1. 南门入口
+            [-4.2, 4.2].forEach(px => {
+                const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.4, 1.6), pillarMat);
+                p.position.set(px, 2.7, 70);
+                scene.add(p);
+            });
+            const southGate = new THREE.Mesh(new THREE.BoxGeometry(7, 4.2, 0.3), fenceMat);
+            southGate.position.set(0, 2.1, 70);
+            scene.add(southGate);
+            addStreetLamp(-4, 56);
+            addStreetLamp(4, 38);
+
+            // 2. 中央枯萎广场
+            const plaza = new THREE.Mesh(
+                new THREE.CircleGeometry(14, 24),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+            );
+            plaza.rotation.x = -Math.PI / 2;
+            plaza.position.set(0, 0.03, 18);
+            const fountain = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 1.4, 12), pillarMat);
+            fountain.position.set(0, 0.7, 18);
+            scene.add(plaza, fountain);
+            addBoxObstacle(0, 18, 5.4, 5.4);
+            addStreetLamp(-10, 18);
+            addStreetLamp(10, 18);
+
+            // 3. 沉雾人工湖与断桥
+            const waterTex = makeCanvasTexture('water');
+            waterTex.repeat.set(8, 8);
+            const lake = new THREE.Mesh(
+                new THREE.CircleGeometry(19, 28),
+                new THREE.MeshStandardMaterial({ map: waterTex, color: 0x15324a, roughness: 0.25, metalness: 0.4 })
+            );
+            lake.rotation.x = -Math.PI / 2;
+            lake.position.set(-48, 0.04, 24);
+            const bridge = new THREE.Mesh(
+                new THREE.BoxGeometry(15, 0.35, 3.2),
+                new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.9 })
+            );
+            bridge.position.set(-36, 0.22, 20);
+            scene.add(lake, bridge);
+            addStreetLamp(-27, 20, 0x93c5fd, 1.1);
+
+            // 4. 废弃八角凉亭
+            const pavFloor = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.8, 0.5, 8), pillarMat);
+            pavFloor.position.set(-48, 0.25, -26);
+            const pavRoof = new THREE.Mesh(
+                new THREE.ConeGeometry(6.4, 2.8, 8),
+                new THREE.MeshStandardMaterial({ color: 0x3f2e2b, roughness: 0.85 })
+            );
+            pavRoof.position.set(-48, 4.9, -26);
+            scene.add(pavFloor, pavRoof);
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2;
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 3.5, 6), pillarMat);
+                col.position.set(-48 + Math.cos(a) * 4.7, 2.0, -26 + Math.sin(a) * 4.7);
+                scene.add(col);
+            }
+            addStreetLamp(-42, -22, 0xfde68a, 1.0);
+
+            // 5. 荒废游乐场（含自摆秋千）
+            const swingFrameL = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.6, 6), fenceMat);
+            swingFrameL.position.set(44, 1.8, 32);
+            const swingFrameR = swingFrameL.clone(); swingFrameR.position.set(48, 1.8, 32);
+            const swingTop = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4.4, 6), fenceMat);
+            swingTop.rotation.z = Math.PI / 2; swingTop.position.set(46, 3.55, 32);
+            swingPivot = new THREE.Group();
+            swingPivot.position.set(46, 3.5, 32);
+            const rope = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, 0.06), fenceMat);
+            rope.position.set(0, -1.1, 0);
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.45), new THREE.MeshStandardMaterial({ color: 0x7c2d12 }));
+            seat.position.set(0, -2.2, 0);
+            swingPivot.add(rope, seat);
+            scene.add(swingFrameL, swingFrameR, swingTop, swingPivot);
+            addStreetLamp(38, 32);
+
+            // 6. 老旧公厕（含墙面镜子）
+            const wcMat = new THREE.MeshStandardMaterial({ color: 0x2c3638, roughness: 0.9 });
+            const wcB = new THREE.Mesh(new THREE.BoxGeometry(8, 3.6, 0.4), wcMat); wcB.position.set(54, 1.8, -10); wcB.rotation.y = Math.PI / 2;
+            const wcL = new THREE.Mesh(new THREE.BoxGeometry(6, 3.6, 0.4), wcMat); wcL.position.set(51, 1.8, -14);
+            const wcR = new THREE.Mesh(new THREE.BoxGeometry(6, 3.6, 0.4), wcMat); wcR.position.set(51, 1.8, -6);
+            const wcTop = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.3, 8.6), wcMat); wcTop.position.set(51, 3.7, -10);
+            const wcMirror = new THREE.Mesh(
+                new THREE.BoxGeometry(0.08, 1.5, 3.2),
+                new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.95, roughness: 0.08 })
+            );
+            wcMirror.position.set(53.72, 1.9, -10);
+            scene.add(wcB, wcL, wcR, wcTop, wcMirror);
+            addBoxObstacle(54, -10, 1, 8.2);
+            addStreetLamp(46, -10, 0x6ee7b7, 1.0);
+
+            // 7. 保安亭
+            const booth = new THREE.Mesh(
+                new THREE.BoxGeometry(5.5, 3.2, 5.5),
+                new THREE.MeshStandardMaterial({ color: 0x2a3545, transparent: true, opacity: 0.72 })
+            );
+            booth.position.set(24, 1.6, 50);
+            scene.add(booth);
+            addStreetLamp(19, 47, 0x38bdf8, 1.2);
+
+            // 8. 迷雾雕塑园（5 尊石像）
+            const statueMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+            [[-18, -42], [-24, -48], [-30, -40], [-22, -36], [-28, -50]].forEach(([sx, sz]) => {
+                const g = new THREE.Group();
+                const base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 1.1), pillarMat); base.position.y = 0.4;
+                const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 1.4, 8), statueMat); torso.position.y = 1.5;
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 10), statueMat); head.position.y = 2.4;
+                g.add(base, torso, head);
+                g.position.set(sx, 0, sz);
+                scene.add(g);
+                statues.push({ mesh: g });
+            });
+            addStreetLamp(-16, -38);
+
+            // 9. 废弃花房（噬光黑雾 + 中央黑花丛）
+            const ghGlass = new THREE.Mesh(
+                new THREE.BoxGeometry(9, 4.0, 9),
+                new THREE.MeshStandardMaterial({ color: 0x263547, transparent: true, opacity: 0.28 })
+            );
+            ghGlass.position.set(40, 2.0, -46);
+            const ghFrame = new THREE.Mesh(new THREE.BoxGeometry(9.2, 4.1, 9.2), new THREE.MeshBasicMaterial({ color: 0x475569, wireframe: true }));
+            ghFrame.position.set(40, 2.0, -46);
+            const blackFlower = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(1.15, 0),
+                new THREE.MeshStandardMaterial({ color: 0x09050c, roughness: 0.95 })
+            );
+            blackFlower.position.set(40, 0.65, -46);
+            scene.add(ghGlass, ghFrame, blackFlower);
+            addStreetLamp(33, -43, 0x818cf8, 1.0);
+
+            // 10. 北门逃生出口（真蓝灯北门 + 终局假红灯北门）
+            [-4.5, 4.5].forEach(px => {
+                const p = new THREE.Mesh(new THREE.BoxGeometry(1.8, 6.2, 1.8), pillarMat);
+                p.position.set(px, 3.1, -74);
+                scene.add(p);
+            });
+            northGateDoor = new THREE.Mesh(new THREE.BoxGeometry(7.6, 4.6, 0.3), fenceMat);
+            northGateDoor.position.set(0, 2.3, -74);
+            const northBeacon = new THREE.PointLight(0x38bdf8, 2.0, 26);
+            northBeacon.position.set(0, 5.5, -72);
+            const northBulb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+            northBulb.position.set(0, 5.5, -72.8);
+            scene.add(northGateDoor, northBeacon, northBulb);
+            interactables.push({ type: 'north_gate', mesh: northGateDoor, x: 0, z: -72, label: '穿过真蓝灯北门逃生' });
+
+            // 终局假红灯北门（初始隐藏）
+            fakeNorthGateGroup = new THREE.Group();
+            const fpL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.8, 1.6), pillarMat); fpL.position.set(-3.8, 2.9, 0);
+            const fpR = fpL.clone(); fpR.position.x = 3.8;
+            const fpDoor = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.4, 0.3), new THREE.MeshStandardMaterial({ color: 0x3b0a0a }));
+            fpDoor.position.set(0, 2.2, 0);
+            const fpLight = new THREE.PointLight(0xef4444, 3.2, 26); fpLight.position.set(0, 5.2, 2);
+            const fpBulb = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+            fpBulb.position.set(0, 5.2, 1.2);
+            fakeNorthGateGroup.add(fpL, fpR, fpDoor, fpLight, fpBulb);
+            fakeNorthGateGroup.position.set(-14, 0, -68);
+            fakeNorthGateGroup.visible = false;
+            scene.add(fakeNorthGateGroup);
+            interactables.push({ type: 'fake_gate', mesh: fakeNorthGateGroup, x: -14, z: -66.5, collected: true, label: '走向发出呼救声的红灯北门' });
+
+            // 迷雾枯树
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x261d18, roughness: 0.95 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x15251e, roughness: 0.9 });
+            for (let i = 0; i < 65; i++) {
+                const tx = (Math.random() - 0.5) * 140;
+                const tz = (Math.random() - 0.5) * 140;
+                if (Math.abs(tx) < 7 || Math.abs(tz - 18) < 7) continue;
+                if (Math.hypot(tx + 48, tz - 24) < 22) continue;
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.35, 3.6, 5), trunkMat);
+                trunk.position.set(tx, 1.8, tz);
+                const crown = new THREE.Mesh(new THREE.ConeGeometry(1.9, 4.5, 6), leafMat);
+                crown.position.set(tx, 4.8, tz);
+                scene.add(trunk, crown);
+            }
+
+            // 发光线索与 3 件信物
+            CLUE_LOCATIONS.forEach(c => {
+                const orb = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.28, 0),
+                    new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+                );
+                orb.position.set(c.x, 1.15, c.z);
+                scene.add(orb);
+                interactables.push({ type: 'clue', mesh: orb, x: c.x, z: c.z, data: c, collected: false, label: `调查：${c.title}` });
+            });
+
+            TOKEN_LOCATIONS.forEach(t => {
+                const gem = new THREE.Mesh(
+                    new THREE.IcosahedronGeometry(0.36, 0),
+                    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+                );
+                gem.position.set(t.x, 1.2, t.z);
+                const gl = new THREE.PointLight(0x38bdf8, 1.2, 8);
+                gem.add(gl);
+                scene.add(gem);
+                interactables.push({ type: 'token', mesh: gem, x: t.x, z: t.z, data: t, collected: false, label: `拾取信物：${t.name}` });
+            });
+
+            // 双巡逻实体 + 暗影追猎者
+            const makeGuard = (color) => {
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 1.5, 8), new THREE.MeshStandardMaterial({ color: 0x1a2639 }));
+                body.position.y = 1.0;
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+                head.position.y = 1.95;
+                const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshBasicMaterial({ color }));
+                lantern.position.set(0.45, 1.15, 0.35);
+                const ll = new THREE.PointLight(color, 2.2, 18);
+                ll.position.set(0.45, 1.15, 0.35);
+                g.add(body, head, lantern, ll);
+                return g;
+            };
+
+            const gGreen = makeGuard(0x22c55e);
+            gGreen.position.set(0, 0, -24);
+            scene.add(gGreen);
+            greenGuard = {
+                mesh: gGreen,
+                waypoints: [new THREE.Vector3(0, 0, -35), new THREE.Vector3(24, 0, 12), new THREE.Vector3(0, 0, 40), new THREE.Vector3(-24, 0, 12)],
+                wpIndex: 0
+            };
+
+            const gBlue = makeGuard(0x38bdf8);
+            gBlue.position.set(-18, 0, 12);
+            scene.add(gBlue);
+            blueGuard = {
+                mesh: gBlue,
+                waypoints: [new THREE.Vector3(-18, 0, 12), new THREE.Vector3(0, 0, 26), new THREE.Vector3(18, 0, 12), new THREE.Vector3(0, 0, -10)],
+                wpIndex: 1
+            };
+
+            const sg = new THREE.Group();
+            const sBody = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.5, 7), new THREE.MeshBasicMaterial({ color: 0x050508 }));
+            sBody.position.y = 1.25;
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+            eyeL.position.set(-0.14, 2.05, 0.25);
+            const eyeR = eyeL.clone(); eyeR.position.x = 0.14;
+            sg.add(sBody, eyeL, eyeR);
+            sg.visible = false;
+            scene.add(sg);
+            stalker = { mesh: sg, active: false, speed: 3.4 };
+        }
+
+        // =====================================================================
+        // 5. UI 管理、弹窗与事件隔离
+        // =====================================================================
+        function syncControlLayers() {
+            const canTouchLook = (state.gameState === 'playing' && !state.isModalOpen && state.touchMode && !state.demoMode);
+            dom.lookPad.style.pointerEvents = canTouchLook ? 'auto' : 'none';
+            dom.touchControls.classList.toggle('show', state.gameState === 'playing' && state.touchMode && !state.demoMode);
+            dom.btnToggleTouch.classList.toggle('active', state.touchMode);
+            dom.btnToggleDemo.classList.toggle('demo-on', state.demoMode);
+            dom.btnToggleDemo.textContent = state.demoMode ? '🤖 示范: 开' : '🤖 示范: 关';
+            dom.demoBar.classList.toggle('show', state.gameState === 'playing' && state.demoMode);
+            dom.btnDemoSpeed.textContent = `${state.demoSpeed}x`;
+        }
+
+        function setDemoMode(on) {
+            state.demoMode = on;
+            if (on) {
+                state.demoUsed = true;
+                state.keys = {};
+                state.joyX = 0; state.joyY = 0;
+                state.demoTargetKey = '';
+                state.demoRoute = [];
+                if (document.pointerLockElement) document.exitPointerLock();
+                if (state.isModalOpen) closeAllModals();
+                showSubtitle('🤖 已开启示范模式：AI 将自动探索、遵守怪谈规则并完成通关。', 3000);
+            } else {
+                state.sprintToggle = false;
+                dom.btnSprint.classList.remove('on');
+                showSubtitle('已切换为手动控制，祝你好运！', 2200);
+            }
+            syncControlLayers();
+        }
+
+        function showSubtitle(text, ms = 3200) {
+            dom.subtitleBox.textContent = text;
+            dom.subtitleBox.classList.add('show');
+            if (state.subtitleTimer) clearTimeout(state.subtitleTimer);
+            state.subtitleTimer = setTimeout(() => dom.subtitleBox.classList.remove('show'), ms);
+        }
+
+        function flashSanDamage() {
+            dom.sanFlash.style.opacity = '1';
+            setTimeout(() => { dom.sanFlash.style.opacity = '0'; }, 180);
+        }
+
+        function openModal(modalEl) {
+            state.isModalOpen = true;
+            state.keys = {};
+            state.joyX = 0; state.joyY = 0;
+            dom.joyKnob.style.transform = 'translate(0px, 0px)';
+            if (document.pointerLockElement) document.exitPointerLock();
+            modalEl.classList.add('open');
+            syncControlLayers();
+        }
+
+        function closeAllModals() {
+            dom.clueModal.classList.remove('open');
+            dom.rulesModal.classList.remove('open');
+            state.isModalOpen = false;
+            syncControlLayers();
+        }
+
+        function renderRulesModal() {
+            dom.rulesList.innerHTML = '';
+            let unlockedCount = 0;
+            RULES_DATA.forEach(r => { if (r.unlocked) unlockedCount++; });
+
+            const markMeta = {
+                pending: { label: '待验证', cls: 'mark-pending' },
+                trusted: { label: '可信',   cls: 'mark-trusted' },
+                trap:    { label: '伪造',   cls: 'mark-trap' }
+            };
+
+            const filtered = RULES_DATA.filter(r => {
+                if (state.ruleFilter === 'all') return true;
+                return r.unlocked && r.mark === state.ruleFilter;
+            });
+
+            if (filtered.length === 0) {
+                const empty = document.createElement('div');
+                empty.style.cssText = 'text-align:center; color:#64748b; font-size:12px; padding:28px 0;';
+                empty.textContent = '当前筛选条件下暂无守则记录。';
+                dom.rulesList.appendChild(empty);
+            }
+
+            filtered.forEach(r => {
+                const card = document.createElement('div');
+                if (!r.unlocked) {
+                    card.className = 'rule-card locked';
+                    card.textContent = `第 ${r.id} 条：【??? 未解锁 - 线索散落于公园各地标】`;
+                } else {
+                    card.className = 'rule-card';
+                    const content = document.createElement('div');
+                    content.className = 'rule-content';
+                    const src = document.createElement('div');
+                    src.className = 'rule-source';
+                    src.textContent = `发现地点：${r.source}`;
+                    const txt = document.createElement('div');
+                    txt.className = 'rule-text';
+                    txt.textContent = r.text;
+                    content.appendChild(src);
+                    content.appendChild(txt);
+
+                    const m = markMeta[r.mark];
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `mark-btn ${m.cls}`;
+                    btn.textContent = `[${m.label}]`;
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const order = ['pending', 'trusted', 'trap'];
+                        r.mark = order[(order.indexOf(r.mark) + 1) % order.length];
+                        audio.playClick();
+                        renderRulesModal();
+                    });
+                    card.appendChild(content);
+                    card.appendChild(btn);
+                }
+                dom.rulesList.appendChild(card);
+            });
+
+            dom.modalRulesCount.textContent = `${unlockedCount}/20`;
+            dom.hudRules.textContent = `${unlockedCount}/20`;
+            dom.hudTokens.textContent = `${state.tokens.size}/3`;
+        }
+
+        function triggerEnding(type, reason) {
+            state.gameState = 'ended';
+            closeAllModals();
+            if (document.pointerLockElement) document.exitPointerLock();
+            dom.hudLayer.classList.remove('active');
+            dom.eventBanner.classList.remove('show');
+
+            if (type === 'death') {
+                dom.endTag.textContent = '失败结局 · GAME OVER';
+                dom.endTag.style.color = '#ef4444';
+                dom.endTitle.textContent = '迷失公园';
+                dom.endDesc.textContent = reason || '你的理智在无尽浓雾中彻底崩塌，成为了雾林公园新的守则注脚……';
+            } else if (type === 'normal') {
+                dom.endTag.textContent = state.demoUsed ? '🤖 示范模式自动通关 · NORMAL ENDING' : '普通结局 · NORMAL ENDING';
+                dom.endTag.style.color = '#fbbf24';
+                dom.endTitle.textContent = '仓皇逃离';
+                dom.endDesc.textContent = '三件信物齐聚，蓝灯北门沉重开启！你冲出雾林活了下来。\n（解锁 ≥15 条守则并准确标记 ≥4 条伪造陷阱可触发真相结局）';
+            } else {
+                dom.endTag.textContent = state.demoUsed ? '🤖 示范模式自动通关 · TRUE ENDING' : '真相结局 · TRUE ENDING';
+                dom.endTag.style.color = '#34d399';
+                dom.endTitle.textContent = '破雾窥真';
+                dom.endDesc.textContent = '你集齐了三件信物，更精准识破了浓雾篡改的伪造陷阱！\n真蓝灯北门轰然洞开，晨光刺破雾林——你彻底终结了午夜循环。';
+            }
+            dom.endScreen.classList.remove('hidden');
+            syncControlLayers();
+        }
+
+        // =====================================================================
+        // 6. 交互、特殊事件与核心游戏循环
+        // =====================================================================
+        function startSpecialEvent(type) {
+            state.activeEvent = type;
+            dom.eventBanner.classList.add('show');
+            if (type === 'red_light') {
+                state.eventTimer = 9.0;
+                state.redGrace = 3.2;
+                dom.eventTitle.textContent = '【特殊事件：红灯凝视】';
+                dom.eventDesc.textContent = '路灯变暗红！立即关手电 + 闭眼 + 保持静止！';
+                dom.redFilter.style.opacity = '1';
+                audio.playStinger('red');
+                scene.fog.color.setHex(0x2e0b10);
+                lampLights.forEach(l => { l.light.color.setHex(0xdc2626); l.bulbMat.color.setHex(0xff2222); });
+            } else if (type === 'broadcast') {
+                state.eventTimer = 14.0;
+                dom.eventTitle.textContent = '【特殊事件：午夜异常广播】';
+                dom.eventDesc.textContent = '刺耳电流响起！倒计时结束前冲入【废弃八角凉亭】庇护！';
+                audio.playStinger('broadcast');
+                const back = new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw));
+                stalker.mesh.position.copy(camera.position).addScaledVector(back, 15);
+                stalker.mesh.position.y = 0;
+                stalker.mesh.visible = true;
+                stalker.active = true;
+                stalker.speed = 3.1;
+            } else if (type === 'finale') {
+                state.finaleTriggered = true;
+                state.eventTimer = 9999;
+                dom.eventTitle.textContent = '【终局事件：全园断电逃生】';
+                dom.eventDesc.textContent = '全园断电！避开北门外呼救的假红灯北门，冲向微弱蓝灯真北门！';
+                audio.playStinger('finale');
+                scene.fog.color.setHex(0x120508);
+                lampLights.forEach(l => { l.light.intensity = 0; l.bulbMat.color.setHex(0x2a0606); });
+                fakeNorthGateGroup.visible = true;
+                const fg = interactables.find(i => i.type === 'fake_gate');
+                if (fg) fg.collected = false;
+                stalker.mesh.position.set(0, 0, 12);
+                stalker.mesh.visible = true;
+                stalker.active = true;
+                stalker.speed = 4.2;
+            }
+        }
+
+        function endSpecialEvent() {
+            if (state.activeEvent === 'finale') return;
+            state.activeEvent = null;
+            state.nextEventCooldown = 28 + Math.random() * 14;
+            dom.eventBanner.classList.remove('show');
+            dom.redFilter.style.opacity = '0';
+            scene.fog.color.setHex(0x182430);
+            lampLights.forEach(l => { l.light.color.setHex(l.baseColor); l.bulbMat.color.setHex(l.baseColor); l.light.intensity = l.baseIntensity; });
+            stalker.active = false;
+            stalker.mesh.visible = false;
+            showSubtitle('异常暂时退去，浓雾重新恢复死寂……', 2600);
+        }
+
+        function doInteract() {
+            const target = state.nearbyTarget;
+            if (!target) return;
+            if (target.type === 'clue') {
+                target.collected = true;
+                target.mesh.visible = false;
+                const rule = RULES_DATA.find(r => r.id === target.data.ruleId);
+                if (rule) {
+                    rule.unlocked = true;
+                    if (state.demoMode) {
+                        rule.mark = rule.fake ? 'trap' : 'trusted';
+                    }
+                }
+                audio.playPickup();
+                renderRulesModal();
+                if (state.demoMode) {
+                    const tag = rule && rule.fake ? '【伪造】' : '【可信】';
+                    showSubtitle(`🤖 已自动阅读线索并标记第 ${target.data.ruleId} 条为${tag}：${target.data.title}`, 2600);
+                } else {
+                    dom.clueTitle.textContent = target.data.title;
+                    dom.clueSource.textContent = `已解锁第 ${target.data.ruleId} 条守则 · ${rule ? rule.source : ''}`;
+                    dom.clueDesc.textContent = target.data.desc;
+                    dom.clueRuleText.textContent = rule ? rule.text : '';
+                    openModal(dom.clueModal);
+                }
+            } else if (target.type === 'token') {
+                target.collected = true;
+                target.mesh.visible = false;
+                state.tokens.add(target.data.id);
+                const chip = document.getElementById(target.data.chipId);
+                if (chip) { chip.classList.add('got'); chip.textContent = `✓ ${target.data.name}`; }
+                audio.playPickup();
+                renderRulesModal();
+                showSubtitle(`已拾取信物【${target.data.name}】（${state.tokens.size}/3）`, 3500);
+                if (state.tokens.size === 3 && !state.finaleTriggered) {
+                    setTimeout(() => { if (state.gameState === 'playing') startSpecialEvent('finale'); }, 1200);
+                }
+            } else if (target.type === 'fake_gate') {
+                audio.playStinger('red');
+                flashSanDamage();
+                triggerEnding('death', '你轻信了伪造守则，误入发出呼救声的假红灯北门，彻底迷失在无尽浓雾中。');
+            } else if (target.type === 'north_gate') {
+                if (state.tokens.size < 3) {
+                    audio.playClick();
+                    showSubtitle(`北门紧锁！还需集齐 3 件信物（当前 ${state.tokens.size}/3）。`, 3000);
+                } else {
+                    const unlocked = RULES_DATA.filter(r => r.unlocked).length;
+                    const traps = RULES_DATA.filter(r => r.unlocked && r.fake && r.mark === 'trap').length;
+                    triggerEnding(unlocked >= 15 && traps >= 4 ? 'true' : 'normal');
+                }
+            }
+        }
+
+        function toggleLight() {
+            if (state.bat <= 0) { state.flashlightOn = false; showSubtitle('手电电量耗尽！', 1800); }
+            else state.flashlightOn = !state.flashlightOn;
+            audio.playClick();
+            dom.btnLight.classList.toggle('on', state.flashlightOn);
+        }
+        function toggleEyes() {
+            state.eyesClosed = !state.eyesClosed;
+            document.body.classList.toggle('eyes-closed', state.eyesClosed);
+            dom.btnEyes.classList.toggle('on', state.eyesClosed);
+        }
+        function toggleCrouch() {
+            state.crouching = !state.crouching;
+            dom.btnCrouch.classList.toggle('on', state.crouching);
+        }
+        function toggleSprint() {
+            state.sprintToggle = !state.sprintToggle;
+            dom.btnSprint.classList.toggle('on', state.sprintToggle);
+        }
+
+        // =====================================================================
+        // 7. 示范模式（自动通关）智能 AI 导航与怪谈规则应对引擎
+        // =====================================================================
+        function findNearestWaypoint(x, z) {
+            let best = 0, bestD = Infinity;
+            for (let i = 0; i < WAYPOINTS.length; i++) {
+                const d = Math.hypot(x - WAYPOINTS[i].x, z - WAYPOINTS[i].z);
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+
+        function computeWaypointPath(sx, sz, tx, tz) {
+            const startId = findNearestWaypoint(sx, sz);
+            const endId = findNearestWaypoint(tx, tz);
+            if (startId === endId) return [{ x: tx, z: tz }];
+            const queue = [[startId]];
+            const visited = new Set([startId]);
+            let found = [endId];
+            while (queue.length > 0) {
+                const path = queue.shift();
+                const last = path[path.length - 1];
+                if (last === endId) { found = path; break; }
+                for (const nxt of WAYPOINTS[last].adj) {
+                    if (!visited.has(nxt)) {
+                        visited.add(nxt);
+                        queue.push([...path, nxt]);
+                    }
+                }
+            }
+            const pts = found.map(id => ({ x: WAYPOINTS[id].x, z: WAYPOINTS[id].z }));
+            pts.push({ x: tx, z: tz });
+            return pts;
+        }
+
+        function setLightState(on) {
+            if (state.bat <= 1) on = false;
+            if (state.flashlightOn !== on) {
+                state.flashlightOn = on;
+                dom.btnLight.classList.toggle('on', on);
+            }
+        }
+        function setEyesState(closed) {
+            if (state.eyesClosed !== closed) {
+                state.eyesClosed = closed;
+                document.body.classList.toggle('eyes-closed', closed);
+                dom.btnEyes.classList.toggle('on', closed);
+            }
+        }
+        function setCrouchState(crouching) {
+            if (state.crouching !== crouching) {
+                state.crouching = crouching;
+                dom.btnCrouch.classList.toggle('on', crouching);
+            }
+        }
+
+        function lerpAngle(a, b, t) {
+            let diff = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            return a + diff * t;
+        }
+
+        function updateDemoAI(dt) {
+            const px = camera.position.x;
+            const pz = camera.position.z;
+
+            // 规则 1：红灯凝视 -> 立即关灯 + 闭眼 + 静止
+            if (state.activeEvent === 'red_light') {
+                setLightState(false);
+                setEyesState(true);
+                setCrouchState(false);
+                dom.demoGoal.textContent = '🤖 当前目标：原地静候红灯消退';
+                dom.demoStrat.textContent = '策略：检测到【红灯凝视】→ 自动关灯、闭眼并保持静止';
+                return { mx: 0, mz: 0, sprint: false };
+            }
+            setEyesState(false);
+
+            // 规则 2：绿灯异常保安靠近 -> 关灯 + 蹲下 + 侧向绕行
+            const dGreen = Math.hypot(px - greenGuard.mesh.position.x, pz - greenGuard.mesh.position.z);
+            if (dGreen < 12.5) {
+                setLightState(false);
+                setCrouchState(true);
+                const awayX = px - greenGuard.mesh.position.x;
+                const awayZ = pz - greenGuard.mesh.position.z;
+                const targetYaw = Math.atan2(-awayX, -awayZ);
+                state.yaw = lerpAngle(state.yaw, targetYaw, dt * 6);
+                state.pitch += (0.02 - state.pitch) * Math.min(1, dt * 6);
+                dom.demoGoal.textContent = '🤖 当前目标：隐蔽绕开绿灯巡逻者';
+                dom.demoStrat.textContent = '策略：遭遇【绿灯异常保安】→ 自动关灯、蹲伏并绕行规避';
+                return { mx: 0, mz: -1, sprint: false };
+            }
+            setCrouchState(false);
+
+            // 决定当前导航目标
+            let goal = null;
+            let stratText = '策略：沿路点图平滑探索，遵守沿途怪谈守则';
+
+            if (state.activeEvent === 'broadcast') {
+                goal = { key: 'pavilion', x: -48, z: -26, label: '冲入【废弃八角凉亭】躲避异常广播', sprint: true };
+                stratText = '策略：检测到【午夜异常广播】→ 自动加速前往八角凉亭庇护';
+            } else if (state.tokens.size >= 3) {
+                goal = { key: 'north_gate', x: 0, z: -72, label: '识破假红门，冲向【真蓝灯北门】逃生', sprint: true };
+                stratText = '策略：终局断电！避开假红灯北门，直奔微弱蓝灯真北门';
+            } else {
+                const unlockedCount = RULES_DATA.filter(r => r.unlocked).length;
+                const needMoreClues = unlockedCount < 16;
+                const candidates = interactables.filter(it => {
+                    if (it.collected) return false;
+                    if (it.type === 'token') return true;
+                    if (it.type === 'clue' && needMoreClues) return true;
+                    return false;
+                });
+                let best = null, bestScore = Infinity;
+                for (const it of candidates) {
+                    const d = Math.hypot(px - it.x, pz - it.z);
+                    const weight = it.type === 'token' ? d * 0.85 : d;
+                    if (weight < bestScore) { bestScore = weight; best = it; }
+                }
+                if (best) {
+                    goal = { key: `${best.type}_${best.x}_${best.z}`, x: best.x, z: best.z, label: best.label, sprint: state.sta > 35 };
+                } else {
+                    goal = { key: 'north_gate', x: 0, z: -72, label: '前往【真蓝灯北门】', sprint: true };
+                }
+            }
+
+            // 地标专属规则应对
+            const distLake = Math.hypot(px + 48, pz - 24);
+            const inWC = px > 46 && px < 54.5 && pz > -15 && pz < -5;
+            const distPlay = Math.hypot(px - 46, pz - 32);
+            const inGH = Math.abs(px - 40) < 6 && Math.abs(pz + 46) < 6;
+
+            let desiredPitch = 0.02;
+            if (distLake < 22) {
+                desiredPitch = 0.14;
+                stratText = '策略：经过【沉雾人工湖】→ 保持平视微仰，绝不低头看水面';
+            }
+            if (inWC) {
+                setLightState(false);
+                stratText = '策略：进入【老旧公厕】→ 自动关灯防直射镜面，10 秒内快速撤离';
+            } else if (inGH) {
+                setLightState(true);
+                stratText = '策略：进入【废弃花房】→ 强制开启手电驱散噬光黑雾，避开黑花丛';
+            } else {
+                setLightState(state.bat > 15);
+            }
+            if (distPlay < 16) {
+                goal.sprint = false;
+                stratText = '策略：经过【荒废游乐场】→ 自动解除冲刺，静音慢行';
+            }
+
+            if (state.demoTargetKey !== goal.key || state.demoRoute.length === 0) {
+                state.demoTargetKey = goal.key;
+                state.demoRoute = computeWaypointPath(px, pz, goal.x, goal.z);
+            }
+
+            while (state.demoRoute.length > 1 && Math.hypot(px - state.demoRoute[0].x, pz - state.demoRoute[0].z) < 2.2) {
+                state.demoRoute.shift();
+            }
+            const wp = state.demoRoute[0] || { x: goal.x, z: goal.z };
+
+            if (state.nearbyTarget && (
+                (state.nearbyTarget.type === 'clue') ||
+                (state.nearbyTarget.type === 'token') ||
+                (state.nearbyTarget.type === 'north_gate' && state.tokens.size >= 3)
+            )) {
+                doInteract();
+            }
+
+            const moved = Math.hypot(px - state.demoLastX, pz - state.demoLastZ);
+            state.demoLastX = px;
+            state.demoLastZ = pz;
+            if (state.activeEvent === 'broadcast' && Math.hypot(px + 48, pz + 26) < 3.5) {
+                dom.demoGoal.textContent = '🤖 当前目标：已在八角凉亭庇护中';
+                dom.demoStrat.textContent = '策略：安全躲避异常广播，等待广播结束';
+                return { mx: 0, mz: 0, sprint: false };
+            }
+            if (moved < 0.015) {
+                state.demoStuckTimer += dt;
+                if (state.demoStuckTimer > 1.2) {
+                    state.demoStuckTimer = 0;
+                    state.demoUnstuckTimer = 0.65;
+                    state.demoUnstuckAngle = (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 2.2);
+                    if (state.demoRoute.length > 1) state.demoRoute.shift();
+                }
+            } else {
+                state.demoStuckTimer = Math.max(0, state.demoStuckTimer - dt * 2);
+            }
+
+            let targetYaw = Math.atan2(-(wp.x - px), -(wp.z - pz));
+            if (state.demoUnstuckTimer > 0) {
+                state.demoUnstuckTimer -= dt;
+                targetYaw += state.demoUnstuckAngle;
+            }
+            state.yaw = lerpAngle(state.yaw, targetYaw, Math.min(1, dt * 7));
+            state.pitch += (desiredPitch - state.pitch) * Math.min(1, dt * 6);
+
+            dom.demoGoal.textContent = `🤖 AI 导航目标：${goal.label}`;
+            dom.demoStrat.textContent = stratText;
+            return { mx: 0, mz: -1, sprint: !!goal.sprint };
+        }
+
+        let lastTime = performance.now();
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min((now - lastTime) / 1000, 0.08);
+            lastTime = now;
+
+            if (state.gameState !== 'playing' || state.isModalOpen) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            const steps = (state.demoMode && state.demoSpeed === 2) ? 2 : 1;
+            for (let s = 0; s < steps; s++) {
+                if (state.gameState !== 'playing' || state.isModalOpen) break;
+                stepSimulation(rawDt, now);
+            }
+            renderer.render(scene, camera);
+        }
+
+        function stepSimulation(dt, now) {
+            let mx = 0, mz = 0, aiSprint = false;
+            if (state.demoMode) {
+                const cmd = updateDemoAI(dt);
+                mx = cmd.mx; mz = cmd.mz; aiSprint = cmd.sprint;
+            } else {
+                mx = state.joyX;
+                mz = state.joyY;
+                if (state.keys['KeyW'] || state.keys['ArrowUp']) mz -= 1;
+                if (state.keys['KeyS'] || state.keys['ArrowDown']) mz += 1;
+                if (state.keys['KeyA'] || state.keys['ArrowLeft']) mx -= 1;
+                if (state.keys['KeyD'] || state.keys['ArrowRight']) mx += 1;
+            }
+            const len = Math.hypot(mx, mz);
+            const isMoving = len > 0.1;
+            if (len > 1) { mx /= len; mz /= len; }
+
+            const wantsSprint = (aiSprint || state.keys['ShiftLeft'] || state.keys['ShiftRight'] || state.sprintToggle) && isMoving && !state.crouching && state.sta > 5;
+            const speed = state.crouching ? 2.4 : (wantsSprint ? 7.0 : 4.4);
+            if (wantsSprint) state.sta = Math.max(0, state.sta - 22 * dt);
+            else state.sta = Math.min(100, state.sta + 14 * dt);
+
+            if (isMoving) {
+                const fwd = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+                const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+                const nx = camera.position.x + (right.x * mx - fwd.x * mz) * speed * dt;
+                const nz = camera.position.z + (right.z * mx - fwd.z * mz) * speed * dt;
+                const blocked = (x, z) => {
+                    if (x < -68 || x > 68 || z < -72.5 || z > 68.5) return true;
+                    return obstacles.some(o => x > o.minX - 0.5 && x < o.maxX + 0.5 && z > o.minZ - 0.5 && z < o.maxZ + 0.5);
+                };
+                if (!blocked(nx, camera.position.z)) camera.position.x = nx;
+                if (!blocked(camera.position.x, nz)) camera.position.z = nz;
+                state.walkBob += dt * (wantsSprint ? 13 : 8.5);
+                state.stepAccum += dt * (wantsSprint ? 2.6 : 1.7);
+                if (state.stepAccum >= 1) { state.stepAccum = 0; audio.playStep(wantsSprint); }
+            }
+
+            const targetY = (state.crouching ? 1.05 : 1.65) + (isMoving ? Math.sin(state.walkBob) * 0.05 : 0);
+            camera.position.y += (targetY - camera.position.y) * Math.min(1, dt * 10);
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = state.yaw;
+            camera.rotation.x = state.pitch;
+
+            // 手电电量
+            if (state.flashlightOn) {
+                state.bat = Math.max(0, state.bat - 1.15 * dt);
+                if (state.bat <= 0) { state.flashlightOn = false; dom.btnLight.classList.remove('on'); }
+            } else {
+                state.bat = Math.min(100, state.bat + 2.2 * dt);
+            }
+            flashlight.intensity = state.flashlightOn ? (state.bat < 15 && Math.random() < 0.2 ? 0.5 : 2.8) : 0;
+
+            // 物品旋转与近距离交互检测
+            let closest = null, bestD = 3.6;
+            interactables.forEach(item => {
+                if (item.collected) return;
+                if (item.type === 'clue' || item.type === 'token') item.mesh.rotation.y += dt * 1.6;
+                const d = Math.hypot(camera.position.x - item.x, camera.position.z - item.z);
+                if (d < bestD) { bestD = d; closest = item; }
+            });
+            state.nearbyTarget = closest;
+            dom.crosshair.classList.toggle('active', !!closest);
+            dom.btnInteract.classList.toggle('pulse', !!closest);
+            if (closest) {
+                dom.interactPrompt.textContent = state.touchMode ? closest.label : `[E] ${closest.label}`;
+                dom.interactPrompt.classList.add('show');
+            } else {
+                dom.interactPrompt.classList.remove('show');
+            }
+
+            // 地标机制联动
+            const distPlay = Math.hypot(camera.position.x - 46, camera.position.z - 32);
+            if (swingPivot) swingPivot.rotation.x = Math.sin(now * (distPlay < 18 ? 0.0055 : 0.0018)) * (distPlay < 18 ? 0.8 : 0.12);
+            if (distPlay < 15 && wantsSprint) {
+                state.san -= 16 * dt; audio.playHeartbeat(); flashSanDamage();
+                showSubtitle('游乐场秋千发出尖啸！快停止冲刺，改为慢行或蹲伏！', 1400);
+            }
+
+            const distLake = Math.hypot(camera.position.x + 48, camera.position.z - 24);
+            const onBridge = camera.position.x > -43 && camera.position.x < -29 && Math.abs(camera.position.z - 20) < 2.2;
+            if ((distLake < 21 || onBridge) && state.pitch < -0.35 && !state.eyesClosed) {
+                state.lakeLookTimer += dt;
+                if (state.lakeLookTimer > 2.0) {
+                    state.san -= 18 * dt; flashSanDamage();
+                    showSubtitle('水面浮现苍白倒影！切勿低头凝视湖水超过两秒！', 1200);
+                }
+            } else {
+                state.lakeLookTimer = Math.max(0, state.lakeLookTimer - dt * 1.5);
+            }
+
+            const inWC = camera.position.x > 47.5 && camera.position.x < 54 && camera.position.z > -14 && camera.position.z < -6;
+            if (inWC) {
+                state.wcStayTimer += dt;
+                state.wcKnockCooldown -= dt;
+                const facingMirror = Math.sin(state.yaw) < -0.55;
+                if (state.flashlightOn && facingMirror && !state.eyesClosed) {
+                    state.san -= 20 * dt; flashSanDamage();
+                    if (state.wcKnockCooldown <= 0) { audio.playKnock(); state.wcKnockCooldown = 2.4; }
+                    showSubtitle('公厕内严禁手电直射镜子！', 1400);
+                }
+                if (state.wcStayTimer > 10.0) {
+                    state.san -= 15 * dt; flashSanDamage();
+                    if (state.wcKnockCooldown <= 0) { audio.playKnock(); state.wcKnockCooldown = 2.2; }
+                    showSubtitle('隔间门传来急促敲门声！已在公厕停留超过 10 秒！', 1400);
+                }
+            } else {
+                state.wcStayTimer = Math.max(0, state.wcStayTimer - dt * 2);
+            }
+
+            if (Math.abs(camera.position.x - 40) < 4.6 && Math.abs(camera.position.z + 46) < 4.6) {
+                if (!state.flashlightOn) {
+                    state.san -= 16 * dt; flashSanDamage();
+                    showSubtitle('花房噬光黑雾正在侵蚀理智！必须保持手电开启！', 1400);
+                }
+                if (Math.hypot(camera.position.x - 40, camera.position.z + 46) < 1.9) {
+                    state.san -= 14 * dt;
+                    showSubtitle('枯萎黑花丛散发剧毒寒气！切勿触碰！', 1400);
+                }
+            }
+
+            // 特殊事件调度
+            if (!state.activeEvent) {
+                state.nextEventCooldown -= dt;
+                if (state.nextEventCooldown <= 0) startSpecialEvent(Math.random() < 0.55 ? 'red_light' : 'broadcast');
+            } else {
+                state.eventTimer -= dt;
+                if (state.activeEvent === 'red_light') {
+                    if (state.redGrace > 0) {
+                        state.redGrace -= dt;
+                        dom.eventDesc.textContent = `倒计时 ${state.redGrace.toFixed(1)}s — 关手电 + 闭眼 + 保持静止！`;
+                    } else if (!(!state.flashlightOn && state.eyesClosed && !isMoving)) {
+                        state.san -= 26 * dt; audio.playHeartbeat(); flashSanDamage();
+                        dom.eventDesc.textContent = '耳畔传来低语！立刻关手电、闭眼并停止移动！';
+                    } else {
+                        dom.eventDesc.textContent = '已遵守规则，保持闭眼静止等待红光消退……';
+                    }
+                } else if (state.activeEvent === 'broadcast') {
+                    const inPav = Math.hypot(camera.position.x + 48, camera.position.z + 26) < 5.6;
+                    dom.eventDesc.textContent = inPav
+                        ? `【凉亭庇护中】安全，剩余 ${Math.ceil(state.eventTimer)}s`
+                        : `异常广播倒计时 ${Math.ceil(state.eventTimer)}s — 快冲入【废弃八角凉亭】！`;
+                }
+                if (state.eventTimer <= 0) endSpecialEvent();
+            }
+
+            // 双巡逻实体 + 追猎者 + 雕塑园
+            const stepPatrol = (g, spd) => {
+                const wp = g.waypoints[g.wpIndex];
+                const d = new THREE.Vector3().subVectors(wp, g.mesh.position);
+                if (d.length() < 1.2) g.wpIndex = (g.wpIndex + 1) % g.waypoints.length;
+                else { d.normalize(); g.mesh.position.addScaledVector(d, spd * dt); g.mesh.lookAt(wp.x, 0, wp.z); }
+            };
+            stepPatrol(greenGuard, 2.2);
+            const dGreen = Math.hypot(camera.position.x - greenGuard.mesh.position.x, camera.position.z - greenGuard.mesh.position.z);
+            const hidden = state.crouching && !state.flashlightOn;
+            if (dGreen < (hidden ? 4.0 : 13.0)) {
+                const chase = new THREE.Vector3().subVectors(camera.position, greenGuard.mesh.position);
+                chase.y = 0; chase.normalize();
+                greenGuard.mesh.position.addScaledVector(chase, 3.2 * dt);
+                audio.playHeartbeat();
+                if (dGreen < 4.8) { state.san -= 15 * dt; flashSanDamage(); }
+                if (dGreen < 1.8) { triggerEnding('death', '你靠近了提绿色提灯的异常“保安”，被其拖入迷雾。'); return; }
+            }
+
+            stepPatrol(blueGuard, 1.9);
+            const dBlue = Math.hypot(camera.position.x - blueGuard.mesh.position.x, camera.position.z - blueGuard.mesh.position.z);
+            state.blueTipCooldown -= dt;
+            if (dBlue < 7.5) {
+                state.san = Math.min(100, state.san + 7.5 * dt);
+                if (state.blueTipCooldown <= 0) {
+                    showSubtitle('【蓝灯值班员】：“靠近我的蓝灯能稳住理智……别信绿灯，别信红灯。”', 3800);
+                    state.blueTipCooldown = 12;
+                }
+            }
+
+            if (stalker.active) {
+                const inPav = Math.hypot(camera.position.x + 48, camera.position.z + 26) < 5.6;
+                if (!(state.activeEvent === 'broadcast' && inPav)) {
+                    const dir = new THREE.Vector3().subVectors(camera.position, stalker.mesh.position);
+                    dir.y = 0;
+                    const dist = dir.length();
+                    if (dist < 1.7) { triggerEnding('death', '你在异常事件中未能及时躲避，被暗影追猎者吞噬。'); return; }
+                    dir.normalize();
+                    stalker.mesh.position.addScaledVector(dir, stalker.speed * dt);
+                    stalker.mesh.lookAt(camera.position.x, 0, camera.position.z);
+                    if (dist < 10) audio.playHeartbeat();
+                }
+            }
+
+            if (Math.hypot(camera.position.x + 24, camera.position.z + 44) < 18) {
+                const camF = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+                let staring = false;
+                statues.forEach(s => {
+                    const toS = new THREE.Vector3().subVectors(s.mesh.position, camera.position);
+                    toS.y = 0;
+                    const d = toS.length();
+                    toS.normalize();
+                    const dot = camF.dot(toS);
+                    if ((dot < 0.25 || state.eyesClosed) && d < 14 && d > 1.8) {
+                        s.mesh.lookAt(camera.position.x, 0, camera.position.z);
+                        s.mesh.position.addScaledVector(toS, -1.45 * dt);
+                    } else if (dot > 0.86 && !state.eyesClosed && d < 12) {
+                        staring = true;
+                    }
+                    if (d < 2.0) state.san -= 18 * dt;
+                });
+                if (staring) {
+                    state.statueStareTimer += dt;
+                    if (state.statueStareTimer > 3.0) {
+                        state.san -= 18 * dt; flashSanDamage();
+                        showSubtitle('持续直视石像超过 3 秒！快移开视线侧身通过！', 1300);
+                    }
+                } else {
+                    state.statueStareTimer = Math.max(0, state.statueStareTimer - dt * 2);
+                }
+            }
+
+            // 低理智干扰特效
+            dom.lowSanGlitch.style.opacity = state.san < 35 ? String((35 - state.san) / 35) : '0';
+
+            if (state.san <= 0) {
+                triggerEnding('death', '你的理智在诡异规则的侵蚀下彻底崩溃。');
+                return;
+            }
+
+            // 更新精简 HUD
+            dom.valSan.textContent = Math.ceil(state.san);
+            dom.valSta.textContent = Math.ceil(state.sta);
+            dom.valBat.textContent = Math.ceil(state.bat);
+            dom.barSan.style.width = `${state.san}%`;
+            dom.barSta.style.width = `${state.sta}%`;
+            dom.barBat.style.width = `${state.bat}%`;
+
+            let curZone = '迷雾小径';
+            for (const z of ZONES) {
+                if (Math.hypot(camera.position.x - z.x, camera.position.z - z.z) < z.r) { curZone = z.name; break; }
+            }
+            dom.hudZone.textContent = curZone;
+
+            const deg = ((-state.yaw * 180 / Math.PI) % 360 + 360) % 360;
+            const dirs = ['北 N', '东北 NE', '东 E', '东南 SE', '南 S', '西南 SW', '西 W', '西北 NW'];
+            dom.hudCompass.textContent = dirs[Math.round(deg / 45) % 8];
+        }
+
+        // =====================================================================
+        // 8. 键鼠与独立 PointerId 多点触控绑定
+        // =====================================================================
+        function bindInputs() {
+            window.addEventListener('keydown', (e) => {
+                if (state.gameState !== 'playing') return;
+                if (e.code === 'KeyR' || e.code === 'Tab') {
+                    e.preventDefault();
+                    if (dom.rulesModal.classList.contains('open')) closeAllModals();
+                    else { renderRulesModal(); openModal(dom.rulesModal); }
+                    return;
+                }
+                if (e.code === 'Escape' && state.isModalOpen) { closeAllModals(); return; }
+                if (state.isModalOpen) return;
+                state.keys[e.code] = true;
+                if (e.code === 'KeyE') doInteract();
+                if (e.code === 'KeyF') toggleLight();
+                if (e.code === 'KeyC' || e.code === 'KeyQ') toggleEyes();
+                if (e.code === 'ControlLeft' || e.code === 'ControlRight') toggleCrouch();
+            });
+            window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
+
+            dom.canvas.addEventListener('click', () => {
+                if (state.gameState === 'playing' && !state.isModalOpen && !state.touchMode && !state.demoMode) {
+                    try { dom.canvas.requestPointerLock(); } catch (e) {}
+                }
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (document.pointerLockElement === dom.canvas && state.gameState === 'playing' && !state.isModalOpen && !state.demoMode) {
+                    state.yaw -= e.movementX * 0.0022;
+                    state.pitch = Math.max(-1.35, Math.min(1.35, state.pitch - e.movementY * 0.0022));
+                }
+            });
+
+            // 触控划屏转视角（独立 pointerId）
+            let lookId = null, lastLX = 0, lastLY = 0;
+            dom.lookPad.addEventListener('pointerdown', (e) => {
+                if (lookId !== null) return;
+                lookId = e.pointerId;
+                lastLX = e.clientX; lastLY = e.clientY;
+                try { dom.lookPad.setPointerCapture(e.pointerId); } catch (err) {}
+            });
+            dom.lookPad.addEventListener('pointermove', (e) => {
+                if (e.pointerId !== lookId) return;
+                const dx = e.clientX - lastLX;
+                const dy = e.clientY - lastLY;
+                lastLX = e.clientX; lastLY = e.clientY;
+                state.yaw -= dx * 0.0045;
+                state.pitch = Math.max(-1.35, Math.min(1.35, state.pitch - dy * 0.0045));
+            });
+            const endLook = (e) => { if (e.pointerId === lookId) lookId = null; };
+            dom.lookPad.addEventListener('pointerup', endLook);
+            dom.lookPad.addEventListener('pointercancel', endLook);
+
+            // 左下虚拟摇杆（独立 pointerId + setPointerCapture）
+            let joyId = null;
+            const updateJoy = (cx, cy) => {
+                const rect = dom.joyZone.getBoundingClientRect();
+                const ox = rect.left + rect.width / 2;
+                const oy = rect.top + rect.height / 2;
+                const maxR = rect.width * 0.38;
+                let dx = cx - ox, dy = cy - oy;
+                const dist = Math.hypot(dx, dy);
+                if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+                dom.joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+                state.joyX = dx / maxR;
+                state.joyY = dy / maxR;
+            };
+            dom.joyZone.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                if (joyId !== null) return;
+                joyId = e.pointerId;
+                try { dom.joyZone.setPointerCapture(e.pointerId); } catch (err) {}
+                updateJoy(e.clientX, e.clientY);
+            });
+            dom.joyZone.addEventListener('pointermove', (e) => {
+                if (e.pointerId !== joyId) return;
+                updateJoy(e.clientX, e.clientY);
+            });
+            const endJoy = (e) => {
+                if (e.pointerId !== joyId) return;
+                joyId = null;
+                state.joyX = 0; state.joyY = 0;
+                dom.joyKnob.style.transform = 'translate(0px, 0px)';
+            };
+            dom.joyZone.addEventListener('pointerup', endJoy);
+            dom.joyZone.addEventListener('pointercancel', endJoy);
+
+            // 战术按钮（全部 stopPropagation 防穿透）
+            const bindTac = (el, fn) => {
+                el.addEventListener('pointerdown', (e) => { e.stopPropagation(); fn(); });
+            };
+            bindTac(dom.btnTacRules, () => { audio.playClick(); renderRulesModal(); openModal(dom.rulesModal); });
+            bindTac(dom.btnInteract, doInteract);
+            bindTac(dom.btnLight, toggleLight);
+            bindTac(dom.btnEyes, toggleEyes);
+            bindTac(dom.btnCrouch, toggleCrouch);
+            bindTac(dom.btnSprint, toggleSprint);
+
+            // 顶栏按钮与弹窗控制
+            dom.btnToggleDemo.addEventListener('click', (e) => {
+                e.stopPropagation();
+                audio.playClick();
+                setDemoMode(!state.demoMode);
+            });
+            dom.btnDemoSpeed.addEventListener('click', (e) => {
+                e.stopPropagation();
+                audio.playClick();
+                state.demoSpeed = state.demoSpeed === 1 ? 2 : 1;
+                syncControlLayers();
+            });
+            dom.btnDemoTakeover.addEventListener('click', (e) => {
+                e.stopPropagation();
+                audio.playClick();
+                setDemoMode(false);
+            });
+            dom.btnToggleTouch.addEventListener('click', (e) => {
+                e.stopPropagation();
+                state.touchMode = !state.touchMode;
+                if (state.touchMode && document.pointerLockElement) document.exitPointerLock();
+                audio.playClick();
+                syncControlLayers();
+            });
+            dom.btnOpenRules.addEventListener('click', (e) => {
+                e.stopPropagation();
+                audio.playClick();
+                renderRulesModal();
+                openModal(dom.rulesModal);
+            });
+            dom.btnCloseRules.addEventListener('click', (e) => { e.stopPropagation(); audio.playClick(); closeAllModals(); });
+            dom.btnCloseClue.addEventListener('click', (e) => { e.stopPropagation(); audio.playClick(); closeAllModals(); });
+            dom.btnClueOk.addEventListener('click', (e) => { e.stopPropagation(); audio.playClick(); closeAllModals(); });
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    state.ruleFilter = btn.dataset.filter;
+                    document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+                    audio.playClick();
+                    renderRulesModal();
+                });
+            });
+
+            // 开始与重开
+            const startGame = (asDemo) => {
+                audio.init();
+                audio.resume();
+                audio.playClick();
+                dom.startScreen.classList.add('hidden');
+                dom.hudLayer.classList.add('active');
+                state.gameState = 'playing';
+                state.demoMode = asDemo;
+                state.demoUsed = asDemo;
+                renderRulesModal();
+                syncControlLayers();
+                if (asDemo) {
+                    showSubtitle('🤖 示范模式已启动：AI 将自动探索 10 大地标、遵守怪谈规则并完成破雾通关。', 4000);
+                } else {
+                    showSubtitle('午夜零点，南门已落锁。请先打开手册阅读初始守则，再向北探索公园。', 4500);
+                }
+            };
+            dom.btnStart.addEventListener('click', () => startGame(false));
+            dom.btnStartDemo.addEventListener('click', () => startGame(true));
+            dom.btnRestart.addEventListener('click', () => { window.location.reload(); });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        window.addEventListener('load', () => {
+            initScene();
+            bindInputs();
+            syncControlLayers();
+            requestAnimationFrame(animate);
+        });
+    })();
+    </script>
+</body>
+</html>
