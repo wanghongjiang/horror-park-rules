@@ -1,7 +1,7 @@
 # horror-park-rules
 Just a simple game(work-in-progress)
 # Mistwood Park: Twenty Rules
-
+This game is create by AI.
 **Mistwood Park: Twenty Rules** is a browser-based, first-person 3D psychological horror survival game built with **Three.js**. Set inside a fog-shrouded park at midnight, it combines atmospheric exploration, rule-based deduction, dynamic survival events, full mobile multi-touch support, and an autonomous **Demo Mode**—all packed into a single, zero-dependency HTML file.
 
 ---
